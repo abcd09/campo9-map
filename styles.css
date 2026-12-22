@@ -31,7 +31,7 @@ button.primary, button[aria-pressed="true"].tool-on { background: var(--gold); b
 button.danger { color: var(--danger); }
 button.link { background: none; border: 0; padding: 0; color: var(--gold); }
 button.link:hover { text-decoration: underline; }
-input[type=text], input[type=search], input[type=number], select, textarea {
+input[type=text], input[type=password], input[type=search], input[type=number], select, textarea {
   width: 100%; background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px;
 }
 ::placeholder { color: #84969a; opacity: 1; }
@@ -57,6 +57,7 @@ a { color: var(--gold); }
 
 .head { padding: 14px 16px 10px; }
 .head h1 { margin: 0; font-size: 18px; font-weight: 650; }
+#lang { display: block; margin-top: 3px; font-size: 12.5px; }
 .head p { margin: 2px 0 0; color: var(--muted); font-size: 12.5px; }
 
 .kpis { display: grid; grid-template-columns: 1fr 1fr; gap: 1px; margin: 0; background: var(--line); border-block: 1px solid var(--line); }

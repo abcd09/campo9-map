@@ -2,45 +2,46 @@
 'use strict';
 
 // Swap an emoji or color here; markers, chips, list and popups all follow.
+const { t } = window.I18N;
 const CHURCH_STYLES = {
-  catholic:    { label: 'Catholic',    emoji: '✝️', color: '#5b5bf0', tint: '#e4e3ff' },
-  evangelical: { label: 'Evangelical', emoji: '🕊️', color: '#ff8a3d', tint: '#fff0e2' },
-  other:       { label: 'Other',       emoji: '⛪', color: '#7d8c96', tint: '#eceff1' },
+  catholic:    { label: t('Catholic'),    emoji: '✝️', color: '#5b5bf0', tint: '#e4e3ff' },
+  evangelical: { label: t('Evangelical'), emoji: '🕊️', color: '#ff8a3d', tint: '#fff0e2' },
+  other:       { label: t('Other'),       emoji: '⛪', color: '#7d8c96', tint: '#eceff1' },
 };
 
 // Other places from my_places.json, one checkbox each.
 const PLACE_STYLES = {
-  lot:     { label: 'High potential', one: 'High potential plot for sale', emoji: '⭐', color: '#0b7a2c', tint: '#35e36a' },
-  motel:   { label: 'Motels',  one: 'Motel',   emoji: '🏩', color: '#ff5fa8', tint: '#ffe3f0' },
-  bodega:  { label: 'Bodegas', one: 'Bodega',  emoji: '🏪', color: '#c98a2b', tint: '#fff1d6' },
-  bebidas: { label: 'Bebidas', one: 'Bebidas', emoji: '🍺', color: '#17a398', tint: '#dcf7f3' },
-  nightlife: { label: 'Nightlife & Bars', one: 'Nightlife / bar', emoji: '🎤', color: '#7c6cf2', tint: '#e8e5ff' },
+  lot:     { label: t('High potential'), one: t('High potential plot for sale'), emoji: '⭐', color: '#0b7a2c', tint: '#35e36a' },
+  motel:   { label: t('Motels'),  one: t('Motel'),   emoji: '🏩', color: '#ff5fa8', tint: '#ffe3f0' },
+  bodega:  { label: t('Bodegas'), one: t('Bodega'),  emoji: '🏪', color: '#c98a2b', tint: '#fff1d6' },
+  bebidas: { label: t('Bebidas'), one: t('Bebidas'), emoji: '🍺', color: '#17a398', tint: '#dcf7f3' },
+  nightlife: { label: t('Nightlife & Bars'), one: t('Nightlife / bar'), emoji: '🎤', color: '#7c6cf2', tint: '#e8e5ff' },
 };
 
 // Open land from open_land.js. Pieces are sized by the largest rectangle with
 // 5:6 sides that fits, so 50 stands for 50 × 60 m.
 const LAND_KINDS = {
-  one:        { label: 'One property',        color: '#2ee65c', fill: .38, hint: 'Inside a single registered parcel' },
-  unrecorded: { label: 'No parcel on record', color: '#12b886', fill: .38, hint: 'The cadastre map shows no parcel here. It may be more than one property, so ask who owns it.' },
-  several:    { label: 'Several titles',      color: '#b6f07a', fill: .22, dash: '6 5', hint: 'Narrow parcels or small lots that would have to be bought together. Some are loteamientos.' },
+  one:        { label: t('One property'),        color: '#2ee65c', fill: .38, hint: t('Inside a single registered parcel') },
+  unrecorded: { label: t('No parcel on record'), color: '#12b886', fill: .38, hint: t('The cadastre map shows no parcel here. It may be more than one property, so ask who owns it.') },
+  several:    { label: t('Several titles'),      color: '#b6f07a', fill: .22, dash: '6 5', hint: t('Narrow parcels or small lots that would have to be bought together. Some are loteamientos.') },
 };
 // Why a piece is set aside. These stay hidden unless asked for.
 const LAND_DOUBTS = {
-  lots: 'Already divided into small lots',
-  used: 'Looks in use: sports field, school or company grounds',
-  wet: 'Looks wet, or was recently burnt',
-  road: 'Streets run through it or are being laid out',
-  house: 'Mostly the backs of house lots',
-  part: 'Only part of a larger field',
+  lots: t('Already divided into small lots'),
+  used: t('Looks in use: sports field, school or company grounds'),
+  wet: t('Looks wet, or was recently burnt'),
+  road: t('Streets run through it or are being laid out'),
+  house: t('Mostly the backs of house lots'),
+  part: t('Only part of a larger field'),
 };
 const LAND_DOUBT_COLOR = '#d9cfa8';
 const LAND_RATIO = 1.2;
 
 const MARK_STATUSES = {
-  eliminated: { label: 'Eliminated', color: '#ff4d52', fill: 'url(#hatch-eliminated)', fillOpacity: 1, glyph: '✕', on: '#fff' },
-  ideal:      { label: 'Ideal',      color: '#2ee59d', fill: '#10b981', fillOpacity: 0.32, glyph: '★' },
-  watchlist:  { label: 'Watchlist',  color: '#ffb020', fill: '#f59e0b', fillOpacity: 0.28, glyph: '?' },
-  note:       { label: 'Note',       color: '#5cb3ff', fill: '#3b82f6', fillOpacity: 0.22, glyph: 'i' },
+  eliminated: { label: t('Eliminated'), color: '#ff4d52', fill: 'url(#hatch-eliminated)', fillOpacity: 1, glyph: '✕', on: '#fff' },
+  ideal:      { label: t('Ideal'),      color: '#2ee59d', fill: '#10b981', fillOpacity: 0.32, glyph: '★' },
+  watchlist:  { label: t('Watchlist'),  color: '#ffb020', fill: '#f59e0b', fillOpacity: 0.28, glyph: '?' },
+  note:       { label: t('Note'),       color: '#5cb3ff', fill: '#3b82f6', fillOpacity: 0.22, glyph: 'i' },
 };
 
 // Land closer than this to Ruta PY02 is ruled out, and so is land further north.
@@ -51,13 +52,15 @@ const STORAGE_KEY = 'campo9-land-map.v1';
 const COMPACT_LABEL_ZOOM = 13;
 
 (() => {
+  const { t } = window.I18N;
+  const td = value => Object.hasOwn(window.ES ?? {}, value) && I18N.lang === 'es' ? t(value) : value;
   const DATA = window.MAP_DATA;
   if (!window.L || !L.Draw || !DATA) {
     const p = document.createElement('p');
     p.className = 'fatal';
     p.textContent = !DATA
-      ? 'data.js is missing or unreadable. Run "python fetch_data.py" in this folder, then reload.'
-      : 'The map library could not be loaded. Check the internet connection, then reload.';
+      ? t('data.js is missing or unreadable. Run "python fetch_data.py" in this folder, then reload.')
+      : t('The map library could not be loaded. Check the internet connection, then reload.');
     document.body.replaceChildren(p);
     return;
   }
@@ -80,9 +83,9 @@ const COMPACT_LABEL_ZOOM = 13;
     return el;
   }
 
-  const nf = (n, d = 0) => n.toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d });
+  const nf = (n, d = 0) => n.toLocaleString(I18N.locale, { minimumFractionDigits: d, maximumFractionDigits: d });
   const fmtDist = m => (m < 1000 ? `${nf(m)} m` : `${nf(m / 1000, 2)} km`);
-  const fmtElev = m => (m == null ? 'n/a' : `${nf(m)} m asl`);
+  const fmtElev = m => (m == null ? t('n/a') : t('{meters} m asl', { meters: nf(m) }));
   const fmtHa = m2 => `${nf(m2 / 1e4, m2 < 1e6 ? 2 : 1)} ha`;
   const fmtPos = (lat, lng) => `${lat.toFixed(6)}, ${lng.toFixed(6)}`;
   const gmaps = (lat, lng) => `https://www.google.com/maps/search/?api=1&query=${lat.toFixed(6)},${lng.toFixed(6)}`;
@@ -122,14 +125,14 @@ const COMPACT_LABEL_ZOOM = 13;
     try {
       await navigator.clipboard.writeText(text);
     } catch {
-      const t = h('textarea', { value: text });
-      document.body.append(t);
-      t.select();
+      const textarea = h('textarea', { value: text });
+      document.body.append(textarea);
+      textarea.select();
       const ok = document.execCommand('copy');
-      t.remove();
-      if (!ok) return toast(`Could not copy. Coordinates: ${text}`);
+      textarea.remove();
+      if (!ok) return toast(t('Could not copy. Coordinates: {text}', { text }));
     }
-    toast(`Copied ${text}`);
+    toast(t('Copied {text}', { text }));
   }
 
   function download(name, text, type) {
@@ -200,9 +203,9 @@ const COMPACT_LABEL_ZOOM = 13;
       const ax = (aLng - lng) * kx, ay = aLat - lat;
       const dx = (cLng - aLng) * kx, dy = cLat - aLat;
       const len2 = dx * dx + dy * dy;
-      const t = len2 ? Math.max(0, Math.min(1, -(ax * dx + ay * dy) / len2)) : 0;
-      const px = ax + t * dx, py = ay + t * dy, d = px * px + py * py;
-      if (d < best) { best = d; bLat = aLat + t * (cLat - aLat); bLng = aLng + t * (cLng - aLng); }
+      const u = len2 ? Math.max(0, Math.min(1, -(ax * dx + ay * dy) / len2)) : 0;
+      const px = ax + u * dx, py = ay + u * dy, d = px * px + py * py;
+      if (d < best) { best = d; bLat = aLat + u * (cLat - aLat); bLng = aLng + u * (cLng - aLng); }
     }
     return { meters: haversine(lat, lng, bLat, bLng), point: [bLat, bLng] };
   }
@@ -213,8 +216,8 @@ const COMPACT_LABEL_ZOOM = 13;
     const poly = pts.map(plane.fwd);
     const pointSeg = (p, a, b) => {
       const dx = b[0] - a[0], dy = b[1] - a[1], l2 = dx * dx + dy * dy;
-      const t = l2 ? Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / l2)) : 0;
-      return Math.hypot(a[0] + t * dx - p[0], a[1] + t * dy - p[1]);
+      const u = l2 ? Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / l2)) : 0;
+      return Math.hypot(a[0] + u * dx - p[0], a[1] + u * dy - p[1]);
     };
     const side = (a, b, c) => Math.sign((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]));
     let best = Infinity;
@@ -283,6 +286,13 @@ const COMPACT_LABEL_ZOOM = 13;
   };
   const { west: WEST, east: EAST } = DATA.limits;
   // test: is this point ruled out?  ring: the same area drawn on the map.
+  const RULE_DISPLAY = {
+    band: t('Within {distance} m of PY02', { distance: EXCLUSION_M }),
+    south: t('South of PY02'),
+    north: t('More than {distance} km north of PY02', { distance: MAX_NORTH_M / 1000 }),
+    east: t('East of {name}', { name: EAST.name }),
+    west: t('West of {name}', { name: WEST.name }),
+  };
   const RULES = {
     band: { label: `Within ${EXCLUSION_M} m of PY02`, test: (lat, lng, road) => road < EXCLUSION_M,
       ring: () => [...ALONG.bandN, ...[...ALONG.bandS].reverse()] },
@@ -312,7 +322,7 @@ const COMPACT_LABEL_ZOOM = 13;
   const inBox = (lat, lng, b) => lat >= b[0] && lat <= b[2] && lng >= b[1] && lng <= b[3];
   const MITIERRA = (window.MITIERRA?.developments ?? []).map(d => ({ ...d, group: 'mitierra', by: 'Mi Tierra' }));
   // Traced by hand in loteamientos.js, one outline each.
-  const OTHERS = (window.LOTEAMIENTOS ?? []).map(d => ({ ...d, group: 'others', by: d.developer ?? 'Developer unknown', traced: !d.lots, lots: d.lots ?? [d.outline] }));
+  const OTHERS = (window.LOTEAMIENTOS ?? []).map(d => ({ ...d, group: 'others', by: d.developer ?? t('Developer unknown'), traced: !d.lots, lots: d.lots ?? [d.outline] }));
   const DEVELOPMENTS = [...MITIERRA, ...OTHERS];
   for (const d of DEVELOPMENTS) { d.box = boxOf(d.lots); d.boxes = d.lots.map(l => boxOf([l])); }
 
@@ -326,6 +336,8 @@ const COMPACT_LABEL_ZOOM = 13;
     }
     return out;
   }
+  const RULE_DISPLAY_BY_LABEL = new Map(Object.entries(RULES).map(([k, r]) => [r.label, RULE_DISPLAY[k]]));
+  const showExclusions = names => names.map(name => RULE_DISPLAY_BY_LABEL.get(name) ?? td(name)).join(', ');
 
   /** How much of a polygon is ruled out, sampled on a grid, and by what. */
   function exclusionShare(pts) {
@@ -347,8 +359,8 @@ const COMPACT_LABEL_ZOOM = 13;
     return { share, why: [...why] };
   }
   function exclusionText(share) {
-    if (share === 100) return 'All of it';
-    return share < 1 ? 'Under 1%' : `About ${Math.min(99, Math.round(share))}%`;
+    if (share === 100) return t('All of it');
+    return share < 1 ? t('Under 1%') : t('About {percent}%', { percent: Math.min(99, Math.round(share)) });
   }
 
   async function fetchElevation(lat, lng) {
@@ -363,7 +375,7 @@ const COMPACT_LABEL_ZOOM = 13;
       if (!Number.isFinite(v)) throw new Error('no value');
       return v;
     } catch {
-      throw new Error(navigator.onLine === false ? 'Offline. Try again when connected.' : 'Elevation service did not respond. Try again.');
+      throw new Error(navigator.onLine === false ? t('Offline. Try again when connected.') : t('Elevation service did not respond. Try again.'));
     } finally {
       clearTimeout(timer);
     }
@@ -500,7 +512,7 @@ const COMPACT_LABEL_ZOOM = 13;
       localStorage.setItem(STORAGE_KEY, JSON.stringify({ marks, overrides, churches: customChurches, exclusions, placed, filters, ui, view, sync: HOSTED.sync?.state() }));
       saveFailed = false;
     } catch {
-      if (!saveFailed) toast('This browser is not saving your marks. Use Export JSON to keep them.');
+      if (!saveFailed) toast(t('This browser is not saving your marks. Use Export JSON to keep them.'));
       saveFailed = true;
     }
   }
@@ -561,9 +573,16 @@ const COMPACT_LABEL_ZOOM = 13;
   const categoryOf = c => (own(overrides, c.id) ? overrides[c.id] : c.category);
 
   // ---------------------------------------------------------------------- map
+  L.drawLocal.draw.handlers.polygon.tooltip.start = t('Click to start drawing shape.');
+  L.drawLocal.draw.handlers.polygon.tooltip.cont = t('Click to continue drawing shape.');
+  L.drawLocal.draw.handlers.polygon.tooltip.end = t('Click first point to close this shape.');
+  L.drawLocal.draw.handlers.rectangle.tooltip.start = t('Click and drag to draw rectangle.');
+  L.drawLocal.draw.handlers.simpleshape.tooltip.end = t('Release mouse to finish drawing.');
+  L.drawLocal.draw.handlers.polyline.error = t('<strong>Error:</strong> shape edges cannot cross!');
+
   const map = L.map('map', { zoomControl: false, maxZoom: 20, minZoom: 6 });
   map.attributionControl.setPrefix(false);
-  L.control.zoom({ position: 'topleft' }).addTo(map);
+  L.control.zoom({ position: 'topleft', zoomInTitle: t('Zoom in'), zoomOutTitle: t('Zoom out') }).addTo(map);
   L.control.scale({ imperial: false, position: 'bottomleft' }).addTo(map);
   const [S, W, N, E] = DATA.meta.bbox;
   if (view) map.setView([view.lat, view.lng], view.zoom);
@@ -574,18 +593,19 @@ const COMPACT_LABEL_ZOOM = 13;
     if (name === 'labels') map.getPane(name).style.pointerEvents = 'none';
   }
 
-  const OSM = '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors';
+  const osmParts = t('© {link} contributors').split('{link}');
+  const OSM = `${osmParts[0]}<a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>${osmParts[1]}`;
   const ESRI = 'https://server.arcgisonline.com/ArcGIS/rest/services';
   const BASES = HOSTED.bases ?? {
     // Esri has no imagery deeper than zoom 17 here, so closer zooms enlarge it.
     satellite: ['Satellite', L.tileLayer(`${ESRI}/World_Imagery/MapServer/tile/{z}/{y}/{x}`,
-      { maxNativeZoom: 17, maxZoom: 20, attribution: 'Imagery © Esri, Maxar, Earthstar Geographics' })],
+      { maxNativeZoom: 17, maxZoom: 20, attribution: t('Imagery © Esri, Maxar, Earthstar Geographics') })],
     // tile.openstreetmap.org refuses pages opened from file:// (no Referer),
     // so this uses the OSM France humanitarian rendering of the same data.
     osm: ['OpenStreetMap', L.tileLayer('https://{s}.tile.openstreetmap.fr/hot/{z}/{x}/{y}.png',
-      { subdomains: 'abc', maxNativeZoom: 19, maxZoom: 20, attribution: `${OSM}, tiles by HOT / OSM France` })],
+      { subdomains: 'abc', maxNativeZoom: 19, maxZoom: 20, attribution: t('{osm}, tiles by HOT / OSM France', { osm: OSM }) })],
     topo: ['Topo / Relief', L.tileLayer('https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png',
-      { subdomains: 'abc', maxNativeZoom: 17, maxZoom: 20, attribution: `${OSM}, SRTM, style © OpenTopoMap (CC-BY-SA)` })],
+      { subdomains: 'abc', maxNativeZoom: 17, maxZoom: 20, attribution: t('{osm}, SRTM, style © OpenTopoMap (CC-BY-SA)', { osm: OSM }) })],
   };
   if (!own(BASES, ui.base)) ui.base = 'satellite';
 
@@ -607,7 +627,9 @@ const COMPACT_LABEL_ZOOM = 13;
   });
   const lotLayers = new Map(DEVELOPMENTS.map(d => [d, L.polygon(d.lots.map(l => [l]), {
     pane: 'lots', className: 'mt-lots', color: '#e9b3ff', weight: 1, opacity: .85, fillColor: '#a21caf', fillOpacity: .5,
-  }).bindTooltip(() => h('div', {}, h('b', {}, d.name), h('br'), `${d.by}, excluded`, d.traced ? ' (approximate outline)' : ''), { className: 'tip', sticky: true, direction: 'top' })]));
+  }).bindTooltip(() => h('div', {}, h('b', {}, td(d.name)), h('br'), d.traced
+    ? t('{by}, excluded (approximate outline)', { by: d.by })
+    : t('{by}, excluded', { by: d.by })), { className: 'tip', sticky: true, direction: 'top' })]));
   const exclusionLayer = L.layerGroup([rulesLayer]);
   function drawExclusions() {
     rulesLayer.setLatLngs(Object.keys(RULES).filter(k => exclusions.rules[k]).map(k => [RULES[k].shape]));
@@ -646,6 +668,7 @@ const COMPACT_LABEL_ZOOM = 13;
     // clicked element. Buttons that re-render the popup are detached by then, so
     // the map would take the click and close it. Stop the click here instead.
     layer.getElement().addEventListener('click', e => e.stopPropagation());
+    layer.getElement().querySelector('.leaflet-popup-close-button')?.setAttribute('aria-label', t('Close popup'));
   }
   function closePopup() { if (popup) map.closePopup(popup.layer); }
 
@@ -669,7 +692,7 @@ const COMPACT_LABEL_ZOOM = 13;
   }
 
   function churchIcon(c) {
-    const pill = h('span', { class: 'pill' }, `${c.elevation_m == null ? 'n/a' : `${nf(c.elevation_m)}m`} · ${nf(c.distance_py02_km, 1)}km`);
+    const pill = h('span', { class: 'pill' }, `${c.elevation_m == null ? t('n/a') : `${nf(c.elevation_m)}m`} · ${nf(c.distance_py02_km, 1)}km`);
     return L.divIcon({
       className: `church-marker${c.id === selectedChurch ? ' selected' : ''}`,
       html: h('div', {}, badge(categoryOf(c)), pill), iconSize: [30, 30], iconAnchor: [15, 15],
@@ -677,11 +700,11 @@ const COMPACT_LABEL_ZOOM = 13;
   }
 
   function addChurchMarker(c) {
-    const m = L.marker([c.lat, c.lon], { icon: churchIcon(c), alt: c.name, riseOnHover: true });
+    const m = L.marker([c.lat, c.lon], { icon: churchIcon(c), alt: td(c.name), riseOnHover: true });
     m.bindTooltip(() => {
       const s = CHURCH_STYLES[categoryOf(c)];
-      return h('div', {}, h('b', {}, c.name), h('br'), `${s.emoji} ${s.label}`, h('br'),
-        `Elevation ${fmtElev(c.elevation_m)}`, h('br'), `${fmtDist(c.distance_py02_m)} from PY02`);
+      return h('div', {}, h('b', {}, td(c.name)), h('br'), `${s.emoji} ${s.label}`, h('br'),
+        t('Elevation {elevation}', { elevation: fmtElev(c.elevation_m) }), h('br'), t('{distance} from PY02', { distance: fmtDist(c.distance_py02_m) }));
     }, { className: 'tip', direction: 'top', offset: [0, -16] });
     m.on('click', () => { if (mode) mapAction(m.getLatLng()); else openChurch(c.id); });
     churchMarkers.set(c.id, m);
@@ -707,9 +730,9 @@ const COMPACT_LABEL_ZOOM = 13;
     // Unknown elevation cannot satisfy an elevation limit.
     if (filters.emin != null && !(c.elevation_m != null && c.elevation_m >= filters.emin)) return false;
     if (filters.emax != null && !(c.elevation_m != null && c.elevation_m <= filters.emax)) return false;
-    const strip = t => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+    const strip = value => value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
     const q = strip(filters.search.trim());
-    if (q && !strip([c.name, c.denomination, c.address, c.notes, CHURCH_STYLES[categoryOf(c)].label].filter(Boolean).join(' ')).includes(q)) return false;
+    if (q && !strip([td(c.name), td(c.denomination), td(c.address), c.notes, CHURCH_STYLES[categoryOf(c)].label].filter(Boolean).join(' ')).includes(q)) return false;
     if (filters.hideElim && marks.some(m => m.status === 'eliminated' && m.kind !== 'pin' && inPolygon(c.lat, c.lon, m.points))) return false;
     return true;
   }
@@ -724,9 +747,12 @@ const COMPACT_LABEL_ZOOM = 13;
     category: (a, b) => CATS.indexOf(categoryOf(a)) - CATS.indexOf(categoryOf(b)) || byName(a, b),
   };
 
-  const churchLine = c => [
-    CHURCH_STYLES[categoryOf(c)].label + (c.custom ? ' (added by you)' : own(overrides, c.id) ? ' (your override)' : ''), c.address,
-  ].filter(Boolean).join(', ');
+  const churchLine = c => {
+    const category = CHURCH_STYLES[categoryOf(c)].label;
+    const label = c.custom ? t('{category} (added by you)', { category })
+      : own(overrides, c.id) ? t('{category} (your override)', { category }) : category;
+    return [label, td(c.address)].filter(Boolean).join(', ');
+  };
 
   function renderChurches() {
     visibleChurches = churches.filter(churchMatches).sort(SORTS[filters.sort] || SORTS.distance);
@@ -736,20 +762,20 @@ const COMPACT_LABEL_ZOOM = 13;
     }
     if (selectedChurch && !visible.has(selectedChurch)) closePopup();
 
-    $('church-count').textContent = `${visibleChurches.length} of ${churches.length} churches`;
+    $('church-count').textContent = t('{visible} of {total} churches', { visible: visibleChurches.length, total: churches.length });
     $('church-list').replaceChildren(...visibleChurches.map(c => {
       const cat = categoryOf(c);
       return h('li', {}, h('button', {
         class: `church-row${c.id === selectedChurch ? ' selected' : ''}`, 'data-church': c.id,
         onclick: () => openChurch(c.id, true),
       }, badge(cat),
-      h('span', {}, h('span', { class: `name${c.unnamed ? ' unnamed' : ''}` }, c.name),
+      h('span', {}, h('span', { class: `name${c.unnamed ? ' unnamed' : ''}` }, td(c.name)),
         h('small', {}, churchLine(c))),
       h('span', { class: 'figures' }, h('b', {}, fmtDist(c.distance_py02_m)), h('small', {}, fmtElev(c.elevation_m)))));
     }));
     if (!visibleChurches.length) {
       $('church-list').append(h('li', { class: 'empty' }, churches.length
-        ? 'No churches match these filters.' : 'OpenStreetMap has no churches mapped in this area yet.'));
+        ? t('No churches match these filters.') : t('OpenStreetMap has no churches mapped in this area yet.')));
     }
 
     // Category counts sit on both the filter chips and the layer panel.
@@ -781,7 +807,7 @@ const COMPACT_LABEL_ZOOM = 13;
     L.circleMarker(c.nearest_py02, { ...opts, radius: 5, color: '#1a1200', weight: 2, fillColor: '#ffc53d', fillOpacity: 1 }).addTo(connectorLayer);
     L.marker([(line[0][0] + line[1][0]) / 2, (line[0][1] + line[1][1]) / 2], {
       interactive: false, keyboard: false,
-      icon: L.divIcon({ className: 'connector-label', iconSize: [0, 0], html: h('span', {}, `${fmtDist(c.distance_py02_m)} to PY02`) }),
+      icon: L.divIcon({ className: 'connector-label', iconSize: [0, 0], html: h('span', {}, t('{distance} to PY02', { distance: fmtDist(c.distance_py02_m) })) }),
     }).addTo(connectorLayer);
   }
 
@@ -824,7 +850,7 @@ const COMPACT_LABEL_ZOOM = 13;
     if (!churchMatches(c)) {
       filters = defaultFilters();
       syncFilterInputs();
-      toast('Church filters were reset so the new church is visible.');
+      toast(t('Church filters were reset so the new church is visible.'));
     }
     saveNow();
     refreshMarks();
@@ -852,7 +878,7 @@ const COMPACT_LABEL_ZOOM = 13;
       renderChurches();
     } catch (err) {
       failed = true;
-      if (elevationPending.get(c) === lookup) toast(err.message);
+      if (elevationPending.get(c) === lookup) toast(td(err.message));
     } finally {
       if (elevationPending.get(c) === lookup) {
         elevationPending.delete(c);
@@ -861,10 +887,10 @@ const COMPACT_LABEL_ZOOM = 13;
     }
   }
   function churchElevation(c, failed) {
-    if (c.elevation_m != null) return `${nf(c.elevation_m, 1)} m above sea level`;
-    if (!c.custom) return 'Not available';
-    if (elevationPending.has(c)) return 'Checking…';
-    return h('button', { class: 'link', onclick: () => loadChurchElevation(c) }, failed ? 'Try again' : 'Check elevation');
+    if (c.elevation_m != null) return t('{meters} m above sea level', { meters: nf(c.elevation_m, 1) });
+    if (!c.custom) return t('Not available');
+    if (elevationPending.has(c)) return t('Checking…');
+    return h('button', { class: 'link', onclick: () => loadChurchElevation(c) }, failed ? t('Try again') : t('Check elevation'));
   }
 
   function deleteChurch(c) {
@@ -872,7 +898,7 @@ const COMPACT_LABEL_ZOOM = 13;
     setCustomChurches(customChurches.filter(x => x !== c));
     saveNow();
     refreshMarks();
-    toast(`Deleted ${c.name}.`, 'Undo', undoDelete);
+    toast(t('Deleted {name}.', { name: td(c.name) }), t('Undo'), undoDelete);
   }
 
   /** Text field of a church the user added; saves as they type. */
@@ -884,7 +910,7 @@ const COMPACT_LABEL_ZOOM = 13;
       const row = document.querySelector(`.church-row[data-church="${CSS.escape(c.id)}"]`);
       if (row) {
         const name = row.querySelector('.name');
-        name.textContent = c.name;
+        name.textContent = td(c.name);
         name.classList.toggle('unnamed', c.unnamed);
         row.querySelector('small').textContent = churchLine(c);
       }
@@ -905,35 +931,35 @@ const COMPACT_LABEL_ZOOM = 13;
       refreshMarks(); // church breakdowns inside sections
     } },
     CATS.map(k => h('option', { value: k, selected: k === cat }, `${CHURCH_STYLES[k].emoji} ${CHURCH_STYLES[k].label}`)),
-    c.custom ? null : h('option', { value: 'reset', disabled: !overridden }, c.osm_type ? 'Reset to OSM' : 'Reset'));
+    c.custom ? null : h('option', { value: 'reset', disabled: !overridden }, c.osm_type ? t('Reset to OSM') : t('Reset')));
 
     return h('div', { class: 'popup' },
       c.custom
-        ? churchField(c, 'name', h('input', { type: 'text', class: 'title-input', maxLength: 200, placeholder: 'Church name', 'aria-label': 'Church name' }))
-        : h('h3', {}, c.name),
+        ? churchField(c, 'name', h('input', { type: 'text', class: 'title-input', maxLength: 200, placeholder: t('Church name'), 'aria-label': t('Church name') }))
+        : h('h3', {}, td(c.name)),
       h('div', { class: 'cat' }, badge(cat), h('span', {}, h('b', {}, s.label),
-        h('small', {}, overridden ? `your override (was ${c.category_reason})` : c.category_reason))),
+        h('small', {}, overridden ? t('your override (was {reason})', { reason: td(c.category_reason) }) : td(c.category_reason)))),
       h('dl', { class: 'facts' },
-        h('dt', {}, 'Elevation'), h('dd', { 'data-elev': '' }, churchElevation(c)),
-        fact('Straight line to PY02', `${nf(c.distance_py02_m)} m (${nf(c.distance_py02_km, 2)} km)`),
-        fact('Excluded area', excludedBy(c.lat, c.lon).join(', ')),
-        c.custom ? [] : [fact('Denomination', c.denomination), fact('Address', c.address)].flat(),
-        fact('Coordinates', fmtPos(c.lat, c.lon))),
-      h('div', { class: 'override' }, h('label', { htmlFor: 'override' }, 'Category'), select),
+        h('dt', {}, t('Elevation')), h('dd', { 'data-elev': '' }, churchElevation(c)),
+        fact(t('Straight line to PY02'), t('{meters} m ({kilometers} km)', { meters: nf(c.distance_py02_m), kilometers: nf(c.distance_py02_km, 2) })),
+        fact(t('Excluded area'), showExclusions(excludedBy(c.lat, c.lon))),
+        c.custom ? [] : [fact(t('Denomination'), td(c.denomination)), fact(t('Address'), td(c.address))].flat(),
+        fact(t('Coordinates'), fmtPos(c.lat, c.lon))),
+      h('div', { class: 'override' }, h('label', { htmlFor: 'override' }, t('Category')), select),
       c.custom ? [
-        churchField(c, 'denomination', h('input', { type: 'text', maxLength: 200, placeholder: 'Denomination', 'aria-label': 'Denomination' })),
-        churchField(c, 'address', h('input', { type: 'text', maxLength: 300, placeholder: 'Address or area', 'aria-label': 'Address or area' })),
-        churchField(c, 'notes', h('textarea', { rows: 2, placeholder: 'Notes', 'aria-label': 'Notes' })),
+        churchField(c, 'denomination', h('input', { type: 'text', maxLength: 200, placeholder: t('Denomination'), 'aria-label': t('Denomination') })),
+        churchField(c, 'address', h('input', { type: 'text', maxLength: 300, placeholder: t('Address or area'), 'aria-label': t('Address or area') })),
+        churchField(c, 'notes', h('textarea', { rows: 2, placeholder: t('Notes'), 'aria-label': t('Notes') })),
       ] : null,
       h('div', { class: 'actions' },
         c.custom ? [
-          h('button', { onclick: () => startChurchMove(c) }, 'Move'),
-          h('button', { class: 'danger', onclick: () => deleteChurch(c) }, 'Delete'),
+          h('button', { onclick: () => startChurchMove(c) }, t('Move')),
+          h('button', { class: 'danger', onclick: () => deleteChurch(c) }, t('Delete')),
         ] : null,
-        h('button', { onclick: () => copyText(fmtPos(c.lat, c.lon)) }, 'Copy coords'),
+        h('button', { onclick: () => copyText(fmtPos(c.lat, c.lon)) }, t('Copy coords')),
         extLink(gmaps(c.lat, c.lon), 'Google Maps'),
         !c.osm_type ? null : extLink(`https://www.openstreetmap.org/${c.osm_type}/${c.osm_id}`, 'OpenStreetMap')),
-      !c.osm_type ? null : h('details', {}, h('summary', {}, 'OSM tags'), Object.entries(c.tags || {}).map(([k, v]) => h('div', {}, `${k} = ${v}`))));
+      !c.osm_type ? null : h('details', {}, h('summary', {}, t('OSM tags')), Object.entries(c.tags || {}).map(([k, v]) => h('div', {}, `${k} = ${v}`))));
   }
 
   // ------------------------------------------------------------------- places
@@ -941,11 +967,14 @@ const COMPACT_LABEL_ZOOM = 13;
     const s = PLACE_STYLES[cat];
     return h('span', { class: 'badge place', vars: { '--c': s.color, '--tint': s.tint } }, s.emoji);
   };
-  const lookUp = p => extLink(`https://www.google.com/maps/search/${encodeURIComponent(`${p.name}, Campo 9, Dr. Juan Eulogio Estigarribia`)}`, 'Look up');
+  const lookUp = p => extLink(`https://www.google.com/maps/search/${encodeURIComponent(`${p.name}, Campo 9, Dr. Juan Eulogio Estigarribia`)}`, t('Look up'));
 
   // Plots for sale carry a price and size; other places do not.
   const fmtGs = v => `₲ ${nf(v)}`;
   const plotLine = p => p.category === 'lot' && [p.price_gs && fmtGs(p.price_gs), p.m2 && `${nf(p.m2)} m²`].filter(Boolean).join(', ');
+  const placeLine = p => plotLine(p) || (p.byUser
+    ? t('{kind} (placed by you)', { kind: PLACE_STYLES[p.category].one })
+    : PLACE_STYLES[p.category].one);
 
   function renderPlaces() {
     placeLayer.clearLayers();
@@ -956,7 +985,7 @@ const COMPACT_LABEL_ZOOM = 13;
         icon: L.divIcon({ className: 'church-marker place-marker', iconSize: [30, 30], iconAnchor: [15, 15], html: h('div', {}, placeBadge(p.category)) }) });
       m.bindTooltip(() => h('div', {}, h('b', {}, p.name), h('br'), `${PLACE_STYLES[p.category].emoji} ${PLACE_STYLES[p.category].one}`, h('br'),
         ...(plotLine(p) ? [h('b', {}, plotLine(p)), h('br')] : []),
-        `Elevation ${fmtElev(p.elevation_m)}`, h('br'), `${fmtDist(p.distance_py02_m)} from PY02`), { className: 'tip', direction: 'top', offset: [0, -16] });
+        t('Elevation {elevation}', { elevation: fmtElev(p.elevation_m) }), h('br'), t('{distance} from PY02', { distance: fmtDist(p.distance_py02_m) })), { className: 'tip', direction: 'top', offset: [0, -16] });
       m.on('click', () => { if (mode) mapAction(m.getLatLng()); else openPlace(p.id); });
       m.addTo(placeLayer);
     }
@@ -975,13 +1004,13 @@ const COMPACT_LABEL_ZOOM = 13;
     $('place-list').replaceChildren(
       ...rows.map(p => h('li', {}, h('button', { class: 'church-row', 'data-place': p.id, onclick: () => openPlace(p.id, true) },
         placeBadge(p.category),
-        h('span', {}, h('span', { class: 'name' }, p.name), h('small', {}, [plotLine(p) || PLACE_STYLES[p.category].one + (p.byUser ? ' (placed by you)' : ''), p.address].filter(Boolean).join(', '))),
+        h('span', {}, h('span', { class: 'name' }, p.name), h('small', {}, [placeLine(p), td(p.address)].filter(Boolean).join(', '))),
         h('span', { class: 'figures' }, h('b', {}, fmtDist(p.distance_py02_m)), h('small', {}, fmtElev(p.elevation_m)))))),
-      ...(missing.length ? [h('li', { class: 'list-head' }, `${missing.length} without a location: not on the map yet`)] : []),
+      ...(missing.length ? [h('li', { class: 'list-head' }, t('{count} without a location: not on the map yet', { count: missing.length }))] : []),
       ...missing.map(p => h('li', { class: 'unplaced' }, placeBadge(p.category),
-        h('span', {}, h('b', {}, p.name), h('small', {}, p.address), lookUp(p)),
-        h('button', { onclick: () => setMode({ type: 'locate', item: p, done: at => putPlace(p, at) }) }, 'Place'))));
-    if (!shown.length) $('place-list').append(h('li', { class: 'empty' }, PLACES.length ? 'Switch on a kind of place above.' : 'my_places.json has no places.'));
+        h('span', {}, h('b', {}, p.name), h('small', {}, td(p.address)), lookUp(p)),
+        h('button', { onclick: () => setMode({ type: 'locate', item: p, done: at => putPlace(p, at) }) }, t('Place')))));
+    if (!shown.length) $('place-list').append(h('li', { class: 'empty' }, PLACES.length ? t('Switch on a kind of place above.') : t('my_places.json has no places.')));
   }
 
   function setPlaces(k, on) {
@@ -1008,7 +1037,7 @@ const COMPACT_LABEL_ZOOM = 13;
       save();
       renderPlaces();
       if (popup?.id === p.id) { popup.layer.setContent(placePopup(locate(p))); highlightPlace(p.id); }
-    } catch (err) { toast(err.message); }
+    } catch (err) { toast(td(err.message)); }
   }
 
   function openPlace(id, fromList) {
@@ -1024,57 +1053,77 @@ const COMPACT_LABEL_ZOOM = 13;
     document.querySelector(`[data-place="${CSS.escape(id)}"]`)?.scrollIntoView({ block: 'nearest' });
   }
   function placePopup(p) {
-    const original = PLACES.find(x => x.id === p.id), why = excludedBy(p.lat, p.lon).join(', ');
+    const original = PLACES.find(x => x.id === p.id), why = showExclusions(excludedBy(p.lat, p.lon));
     const fact = (k, v) => (v ? [h('dt', {}, k), h('dd', {}, v)] : []);
     return h('div', { class: 'popup' }, h('h3', {}, p.name),
-      h('div', { class: 'cat' }, placeBadge(p.category), h('span', {}, h('b', {}, PLACE_STYLES[p.category].one), h('small', {}, p.byUser ? 'placed by you' : 'from your list'))),
+      h('div', { class: 'cat' }, placeBadge(p.category), h('span', {}, h('b', {}, PLACE_STYLES[p.category].one), h('small', {}, p.byUser ? t('placed by you') : t('from your list')))),
       h('dl', { class: 'facts' },
-        fact('Price', p.price_gs && h('b', {}, fmtGs(p.price_gs))),
-        fact('Land', p.m2 && h('b', {}, `${nf(p.m2)} m²`)),
-        fact('Price per m²', p.price_gs && p.m2 && fmtGs(p.price_gs / p.m2)),
-        fact('Dimensions', p.size), fact('Note', p.note),
-        fact('Elevation', p.elevation_m == null ? 'Not available' : `${nf(p.elevation_m, 1)} m above sea level`),
-        fact('Straight line to PY02', `${nf(p.distance_py02_m)} m (${nf(p.distance_py02_km, 2)} km)`),
-        fact('Excluded area', why), fact('Address', p.address), fact('Coordinates', fmtPos(p.lat, p.lon)), fact('Listing seen', p.checked)),
+        fact(t('Price'), p.price_gs && h('b', {}, fmtGs(p.price_gs))),
+        fact(t('Land'), p.m2 && h('b', {}, `${nf(p.m2)} m²`)),
+        fact(t('Price per m²'), p.price_gs && p.m2 && fmtGs(p.price_gs / p.m2)),
+        fact(t('Dimensions'), td(p.size)), fact(t('Note'), td(p.note)),
+        fact(t('Elevation'), p.elevation_m == null ? t('Not available') : t('{meters} m above sea level', { meters: nf(p.elevation_m, 1) })),
+        fact(t('Straight line to PY02'), t('{meters} m ({kilometers} km)', { meters: nf(p.distance_py02_m), kilometers: nf(p.distance_py02_km, 2) })),
+        fact(t('Excluded area'), why), fact(t('Address'), td(p.address)), fact(t('Coordinates'), fmtPos(p.lat, p.lon)), fact(t('Listing seen'), p.checked)),
       h('div', { class: 'actions' },
-        p.url && extLink(p.url, 'Open listing'),
+        p.url && extLink(p.url, t('Open listing')),
         p.byUser ? [
-          h('button', { onclick: () => setMode({ type: 'locate', item: original, done: at => putPlace(original, at) }) }, 'Move'),
+          h('button', { onclick: () => setMode({ type: 'locate', item: original, done: at => putPlace(original, at) }) }, t('Move')),
           h('button', { class: 'danger', onclick: () => {
             const old = placed[p.id];
             closePopup();
             delete placed[p.id];
             saveNow(); renderPlaces(); refreshMarks();
-            toast(`Took ${p.name} off the map.`, 'Undo', () => { placed[p.id] = old; saveNow(); renderPlaces(); refreshMarks(); });
-          } }, 'Take off map'),
+            toast(t('Took {name} off the map.', { name: p.name }), t('Undo'), () => { placed[p.id] = old; saveNow(); renderPlaces(); refreshMarks(); });
+          } }, t('Take off map')),
         ] : null,
-        h('button', { onclick: () => copyText(fmtPos(p.lat, p.lon)) }, 'Copy coords'), extLink(gmaps(p.lat, p.lon), 'Google Maps')));
+        h('button', { onclick: () => copyText(fmtPos(p.lat, p.lon)) }, t('Copy coords')), extLink(gmaps(p.lat, p.lon), 'Google Maps')));
   }
 
   /** Listed churches with no coordinates; one placed by the user drops off. */
   function renderUnlocated() {
     const left = (DATA.unlocated ?? []).filter(c => !customChurches.some(x => x.name === c.name));
     $('unlocated').hidden = !left.length;
-    $('unlocated').querySelector('summary').textContent = `${left.length} listed churches have no location`;
-    $('unlocated').querySelector('ul').replaceChildren(...left.map(c => h('li', {}, `${c.name} (${c.address}) `, lookUp(c),
-      h('button', { class: 'link', onclick: () => setMode({ type: 'locate', item: c, done: at => addChurch(at, c) }) }, 'Place'))));
+    $('unlocated').querySelector('summary').textContent = t('{count} listed churches have no location', { count: left.length });
+    $('unlocated').querySelector('ul').replaceChildren(...left.map(c => h('li', {}, `${td(c.name)} (${td(c.address)}) `, lookUp(c),
+      h('button', { class: 'link', onclick: () => setMode({ type: 'locate', item: c, done: at => addChurch(at, c) }) }, t('Place')))));
   }
 
   // --------------------------------------------------------------- open land
   const landRect = m => `${m} × ${Math.round(m * LAND_RATIO)} m`;
+  const openLandName = id => t('Open land {id}', { id });
+  const fitText = fit => (fit >= 300 ? t('Fits {size} or more', { size: landRect(fit) }) : t('Fits {size}', { size: landRect(fit) }));
+  const fitSize = fit => (fit >= 300 ? t('{size} or more', { size: landRect(fit) }) : landRect(fit));
   const landById = new Map(LAND.map(p => [p.id, p]));
   const landColor = p => (p.doubt ? LAND_DOUBT_COLOR : LAND_KINDS[p.kind].color);
-  const landDoubt = p => p.doubt && (LAND_DOUBTS[p.doubt] ?? 'Doubtful');
+  const landDoubt = p => p.doubt && (LAND_DOUBTS[p.doubt] ?? t('Doubtful'));
   const landShapes = new Map(LAND.map(p => {
     const k = LAND_KINDS[p.kind], color = landColor(p);
     const layer = L.polygon(p.rings, { pane: 'land', className: 'open-land', color, weight: 2, opacity: .95, dashArray: k.dash, fillColor: color, fillOpacity: p.doubt ? .14 : k.fill });
-    layer.bindTooltip(() => h('div', {}, h('b', {}, `Open land ${p.id}, ${fmtHa(p.ha * 1e4)}`), h('br'), k.label, h('br'), ...(p.doubt ? [landDoubt(p), h('br')] : []), `Fits ${landRect(p.fit)}${p.fit >= 300 ? ' or more' : ''}`), { className: 'tip', sticky: true, direction: 'top' });
+    layer.bindTooltip(() => h('div', {}, h('b', {}, t('Open land {id}, {area}', { id: p.id, area: fmtHa(p.ha * 1e4) })), h('br'), k.label, h('br'), ...(p.doubt ? [landDoubt(p), h('br')] : []), fitText(p.fit)), { className: 'tip', sticky: true, direction: 'top' });
     layer.on('click', e => { L.DomEvent.stopPropagation(e); if (mode) mapAction(e.latlng); else openLand(p.id, e.latlng); });
     return [p.id, layer];
   }));
   const LAND_SORTS = { size: (a, b) => b.ha - a.ha, small: (a, b) => a.ha - b.ha, distance: (a, b) => a.py02 - b.py02 };
   const landMatches = p => p.fit >= ui.land.min && (ui.land.doubt || !p.doubt);
   const landShown = p => ui.land[p.kind] && landMatches(p);
+  const landCountText = (count, area, small, off) => {
+    const vars = { count, area, small, off }, one = count === 1;
+    if (small && off) {
+      if (one) return t('{count} piece, {area} ha in all. Hidden: {small} smaller and {off} of kinds that are not ticked.', vars);
+      return t('{count} pieces, {area} ha in all. Hidden: {small} smaller and {off} of kinds that are not ticked.', vars);
+    }
+    if (small) {
+      if (one) return t('{count} piece, {area} ha in all. Hidden: {small} smaller.', vars);
+      return t('{count} pieces, {area} ha in all. Hidden: {small} smaller.', vars);
+    }
+    if (off) {
+      if (one) return t('{count} piece, {area} ha in all. Hidden: {off} of kinds that are not ticked.', vars);
+      return t('{count} pieces, {area} ha in all. Hidden: {off} of kinds that are not ticked.', vars);
+    }
+    if (one) return t('{count} piece, {area} ha in all.', vars);
+    return t('{count} pieces, {area} ha in all.', vars);
+  };
 
   function renderLand() {
     const rows = LAND.filter(landShown).sort(LAND_SORTS[ui.land.sort] ?? LAND_SORTS.size), on = new Set(rows.map(p => p.id));
@@ -1093,13 +1142,12 @@ const COMPACT_LABEL_ZOOM = 13;
     $('ov-n-openLand').textContent = rows.length;
     const small = LAND.filter(p => !on.has(p.id) && !p.doubt && ui.land[p.kind] && p.fit < ui.land.min).length;
     const off = LAND.filter(p => !on.has(p.id) && !p.doubt && !ui.land[p.kind]).length;
-    const hidden = [small && `${small} smaller`, off && `${off} of kinds that are not ticked`].filter(Boolean).join(' and ');
-    $('land-count').textContent = `${rows.length} pieces, ${nf(rows.reduce((s, p) => s + p.ha, 0))} ha in all.${hidden ? ` Hidden: ${hidden}.` : ''}`;
+    $('land-count').textContent = landCountText(rows.length, nf(rows.reduce((s, p) => s + p.ha, 0)), small, off);
     $('land-list').replaceChildren(...rows.map(p => h('li', {}, h('button', { class: 'church-row', 'data-land': p.id, onclick: () => openLand(p.id, null, true) },
       h('span', { class: `swatch${LAND_KINDS[p.kind].dash ? ' dashed' : ''}`, vars: { '--c': landColor(p) } }),
-      h('span', {}, h('span', { class: 'name' }, `Open land ${p.id}`), h('small', {}, `Fits ${landRect(p.fit)}`), p.doubt && h('small', { class: 'doubt' }, landDoubt(p))),
+      h('span', {}, h('span', { class: 'name' }, openLandName(p.id)), h('small', {}, fitText(p.fit)), p.doubt && h('small', { class: 'doubt' }, landDoubt(p))),
       h('span', { class: 'figures' }, h('b', {}, fmtHa(p.ha * 1e4)), h('small', {}, fmtDist(p.py02)))))));
-    if (!rows.length) $('land-list').append(h('li', { class: 'empty' }, LAND.length ? 'Nothing this large. Lower the minimum size.' : 'open_land.js is missing.'));
+    if (!rows.length) $('land-list').append(h('li', { class: 'empty' }, LAND.length ? t('Nothing this large. Lower the minimum size.') : t('open_land.js is missing.')));
     if (popup?.type === 'land') selectLand(popup.id);
   }
   function selectLand(id) {
@@ -1122,40 +1170,41 @@ const COMPACT_LABEL_ZOOM = 13;
     document.querySelector(`[data-land="${id}"]`)?.scrollIntoView({ block: 'nearest' });
   }
   function landPopup(p) {
-    const k = LAND_KINDS[p.kind], why = excludedBy(p.lat, p.lon).join(', ');
-    const fact = (t, v) => (v ? [h('dt', {}, t), h('dd', {}, v)] : []);
-    return h('div', { class: 'popup' }, h('h3', {}, `Open land ${p.id}`),
+    const k = LAND_KINDS[p.kind], why = showExclusions(excludedBy(p.lat, p.lon));
+    const fact = (label, v) => (v ? [h('dt', {}, label), h('dd', {}, v)] : []);
+    return h('div', { class: 'popup' }, h('h3', {}, openLandName(p.id)),
       h('div', { class: 'cat' }, h('span', { class: `swatch${k.dash ? ' dashed' : ''}`, vars: { '--c': landColor(p) } }), h('span', {}, h('b', {}, k.label), h('small', {}, k.hint))),
-      p.doubt && h('p', { class: 'note doubt' }, `Doubtful: ${landDoubt(p)}.`),
+      p.doubt && h('p', { class: 'note doubt' }, t('Doubtful: {reason}.', { reason: landDoubt(p) })),
       h('dl', { class: 'facts' },
-        fact('Open area', fmtHa(p.ha * 1e4)),
-        fact('Largest fit', `${landRect(p.fit)}${p.fit >= 300 ? ' or more' : ''}`),
-        fact('Whole parcel', p.parcel_ha && fmtHa(p.parcel_ha * 1e4)),
-        fact('Titles touched', p.titles && String(p.titles)),
-        fact('Cadastral no.', p.cadastre),
-        fact('Tree cover', `about ${p.trees}%`),
-        fact('Elevation', p.elevation_m == null ? 'Not available' : `${nf(p.elevation_m, 1)} m above sea level`),
-        fact('Straight line to PY02', fmtDist(p.py02)),
-        fact('Excluded area', why), fact('Coordinates', fmtPos(p.lat, p.lon))),
+        fact(t('Open area'), fmtHa(p.ha * 1e4)),
+        fact(t('Largest fit'), fitSize(p.fit)),
+        fact(t('Whole parcel'), p.parcel_ha && fmtHa(p.parcel_ha * 1e4)),
+        fact(t('Titles touched'), p.titles && String(p.titles)),
+        fact(t('Cadastral no.'), p.cadastre),
+        fact(t('Tree cover'), t('about {percent}%', { percent: p.trees })),
+        fact(t('Elevation'), p.elevation_m == null ? t('Not available') : t('{meters} m above sea level', { meters: nf(p.elevation_m, 1) })),
+        fact(t('Straight line to PY02'), fmtDist(p.py02)),
+        fact(t('Excluded area'), why), fact(t('Coordinates'), fmtPos(p.lat, p.lon))),
       h('div', { class: 'actions' },
         h('button', { onclick: () => {
-          const name = `Open land ${p.id}`, had = marks.find(m => m.name === name);
+          const name = openLandName(p.id), either = [name, `Open land ${p.id}`, window.ES?.['Open land {id}']?.replace('{id}', p.id)], had = marks.find(m => either.includes(m.name));
           if (had) openMark(had.id); else addMark('polygon', p.rings[0], { status: 'watchlist', name });
-        } }, 'Add to watchlist'),
-        h('button', { onclick: () => copyText(fmtPos(p.lat, p.lon)) }, 'Copy coords'), extLink(gmaps(p.lat, p.lon), 'Google Maps')));
+        } }, t('Add to watchlist')),
+        h('button', { onclick: () => copyText(fmtPos(p.lat, p.lon)) }, t('Copy coords')), extLink(gmaps(p.lat, p.lon), 'Google Maps')));
   }
+
   function buildLand() {
     const change = () => { save(); renderLand(); };
     $('land-kinds').append(...Object.entries(LAND_KINDS).map(([k, s]) => h('label', { title: s.hint },
       h('input', { type: 'checkbox', id: `land-${k}`, onchange: e => { ui.land[k] = e.target.checked; change(); } }),
       h('span', {}, h('span', { class: `swatch${s.dash ? ' dashed' : ''}`, vars: { '--c': s.color } }), s.label), h('span', { class: 'n', id: `land-n-${k}` }))));
-    $('land-presets').append(...[[50, '50 × 60'], [80, '80 × 96'], [100, 'Church site 100 × 120'], [150, '150 × 180']].map(([m, t]) => h('button', { 'data-m': m, onclick: () => { ui.land.min = m; change(); } }, t)));
+    $('land-presets').append(...[[50, '50 × 60'], [80, '80 × 96'], [100, t('Church site 100 × 120')], [150, '150 × 180']].map(([m, label]) => h('button', { 'data-m': m, onclick: () => { ui.land.min = m; change(); } }, label)));
     $('land-min').addEventListener('input', e => { ui.land.min = +e.target.value; change(); });
     $('land-doubt').addEventListener('change', e => { ui.land.doubt = e.target.checked; change(); });
     if (!own(LAND_SORTS, ui.land.sort)) ui.land.sort = 'size';
     $('land-sort').value = ui.land.sort;
     $('land-sort').addEventListener('change', e => { ui.land.sort = e.target.value; change(); });
-    $('land-note').textContent = LAND.length ? `Worked out on ${window.OPEN_LAND.made} from satellite images, mapped buildings and the public cadastre map, then checked by eye. It does not mean the land is for sale. Visit, and confirm title and boundaries before any offer.` : '';
+    $('land-note').textContent = LAND.length ? t('Worked out on {date} from satellite images, mapped buildings and the public cadastre map, then checked by eye. It does not mean the land is for sale. Visit, and confirm title and boundaries before any offer.', { date: window.OPEN_LAND.made }) : '';
     renderLand();
   }
 
@@ -1212,8 +1261,8 @@ const COMPACT_LABEL_ZOOM = 13;
       const opts = { pane: 'marks', editing: {}, ...markStyle(m) };
       layer = m.kind === 'rectangle' ? L.rectangle(L.latLngBounds(m.points), opts) : L.polygon(m.points, opts);
     }
-    layer.bindTooltip(() => h('div', {}, h('b', {}, m.name || 'Untitled'), h('br'),
-      `${MARK_STATUSES[m.status].label}${m.kind === 'pin' ? '' : `, ${fmtHa(metrics(m).area)}`}`),
+    layer.bindTooltip(() => h('div', {}, h('b', {}, m.name || t('Untitled')), h('br'),
+      m.kind === 'pin' ? MARK_STATUSES[m.status].label : t('{status}, {area}', { status: MARK_STATUSES[m.status].label, area: fmtHa(metrics(m).area) })),
     { className: 'tip', sticky: m.kind !== 'pin', direction: 'top', offset: m.kind === 'pin' ? [0, -30] : [0, -6] });
     layer.on('click', e => {
       L.DomEvent.stopPropagation(e);
@@ -1257,7 +1306,7 @@ const COMPACT_LABEL_ZOOM = 13;
       h('td', {}, dot(s), MARK_STATUSES[s].label),
       h('td', {}, String(marks.filter(m => m.status === s).length)),
       h('td', {}, fmtHa(total(s))),
-      h('td', {}, h('input', { type: 'checkbox', checked: ui.show[s], 'aria-label': `Show ${MARK_STATUSES[s].label} on map`, onchange: e => {
+      h('td', {}, h('input', { type: 'checkbox', checked: ui.show[s], 'aria-label': t('Show {status} on map', { status: MARK_STATUSES[s].label }), onchange: e => {
         ui.show[s] = e.target.checked;
         save();
         refreshMarks();
@@ -1265,19 +1314,19 @@ const COMPACT_LABEL_ZOOM = 13;
       } })))));
 
     $('mark-list').replaceChildren(...STATUSES.filter(s => marks.some(m => m.status === s)).map(s => h('div', {},
-      h('h2', { class: 'group-title' }, dot(s), MARK_STATUSES[s].label, ' ', h('span', {}, ui.show[s] ? '' : '(hidden on map)')),
+      h('h2', { class: 'group-title' }, dot(s), MARK_STATUSES[s].label, ' ', h('span', {}, ui.show[s] ? '' : t('(hidden on map)'))),
       marks.filter(m => m.status === s).map(m => {
         const g = metrics(m), on = m.id === selectedMark;
         return h('div', { class: `mark${on ? ' selected' : ''}${ui.show[s] ? '' : ' off'}`, 'data-mark': m.id, vars: { '--c': MARK_STATUSES[s].color } },
           h('button', { class: 'mark-head', 'aria-expanded': String(on), onclick: () => {
             if (on) { selectedMark = null; closePopup(); refreshMarks(); } else openMark(m.id, true);
           } },
-          h('span', { class: 'name', 'data-name': m.id }, m.name || 'Untitled'),
-          h('span', { class: 'figures' }, h('b', {}, m.kind === 'pin' ? 'Pin' : fmtHa(g.area)), h('small', {}, `${fmtDist(g.center_m)} to PY02`))),
+          h('span', { class: 'name', 'data-name': m.id }, m.name || t('Untitled')),
+          h('span', { class: 'figures' }, h('b', {}, m.kind === 'pin' ? t('Pin') : fmtHa(g.area)), h('small', {}, t('{distance} to PY02', { distance: fmtDist(g.center_m) })))),
           on ? markEditor(m) : null);
       }))));
     if (!marks.length) {
-      $('mark-list').append(h('p', { class: 'empty' }, 'Nothing marked yet. Pick a status in the map toolbar, then draw a polygon or rectangle over a section of land, or drop a pin on a lot.'));
+      $('mark-list').append(h('p', { class: 'empty' }, t('Nothing marked yet. Pick a status in the map toolbar, then draw a polygon or rectangle over a section of land, or drop a pin on a lot.')));
     }
     $('io-undo').disabled = !deleted.length;
     $('io-clear').disabled = !marks.length;
@@ -1295,7 +1344,7 @@ const COMPACT_LABEL_ZOOM = 13;
         m[field] = el.value;
         // Mirror into the other copy without rebuilding the one being typed in.
         for (const other of document.querySelectorAll(`[data-field="${CSS.escape(el.dataset.field)}"]`)) if (other !== el) other.value = el.value;
-        if (field === 'name') for (const n of document.querySelectorAll(`[data-name="${CSS.escape(m.id)}"]`)) n.textContent = m.name || 'Untitled';
+        if (field === 'name') for (const n of document.querySelectorAll(`[data-name="${CSS.escape(m.id)}"]`)) n.textContent = m.name || t('Untitled');
         save();
       });
       return el;
@@ -1303,23 +1352,23 @@ const COMPACT_LABEL_ZOOM = 13;
     const facts = [];
     const fact = (k, v) => facts.push(h('dt', {}, k), h('dd', {}, v));
     if (!pin) {
-      fact('Area', h('span', {}, h('b', {}, fmtHa(g.area)), h('br'), `${nf(g.area / 4046.8564224, 2)} ac, ${nf(g.area)} m²`));
-      fact('Center to PY02', fmtDist(g.center_m));
-      fact('Nearest edge to PY02', g.edge_m === 0 ? 'Road crosses it' : fmtDist(g.edge_m));
+      fact(t('Area'), h('span', {}, h('b', {}, fmtHa(g.area)), h('br'), t('{acres} ac, {squareMeters} m²', { acres: nf(g.area / 4046.8564224, 2), squareMeters: nf(g.area) })));
+      fact(t('Center to PY02'), fmtDist(g.center_m));
+      fact(t('Nearest edge to PY02'), g.edge_m === 0 ? t('Road crosses it') : fmtDist(g.edge_m));
       const n = churchesInside(m);
-      fact('Churches inside', n.total ? `${n.total} (${CATS.map(k => `${CHURCH_STYLES[k].emoji} ${n[k]}`).join('  ')})` : 'None mapped');
+      fact(t('Churches inside'), n.total ? t('{count} ({breakdown})', { count: n.total, breakdown: CATS.map(k => `${CHURCH_STYLES[k].emoji} ${n[k]}`).join('  ') }) : t('None mapped'));
       const near = PLACES.map(locate).filter(p => p && inPolygon(p.lat, p.lon, m.points));
-      if (near.length) fact('Places inside', Object.keys(PLACE_STYLES).map(k => [k, near.filter(p => p.category === k).length]).filter(([, c]) => c).map(([k, c]) => `${PLACE_STYLES[k].emoji} ${c}`).join('  '));
+      if (near.length) fact(t('Places inside'), Object.keys(PLACE_STYLES).map(k => [k, near.filter(p => p.category === k).length]).filter(([, c]) => c).map(([k, c]) => `${PLACE_STYLES[k].emoji} ${c}`).join('  '));
     } else {
-      fact('Distance to PY02', fmtDist(g.center_m));
+      fact(t('Distance to PY02'), fmtDist(g.center_m));
     }
     const ex = excluded(m);
-    fact('Excluded', ex.share ? h('span', {}, h('b', { class: 'warn' }, pin ? 'Yes' : exclusionText(ex.share)), h('br'), ex.why.join(', ')) : 'No');
-    fact(pin ? 'Coordinates' : 'Center', fmtPos(...g.centroid));
+    fact(t('Excluded'), ex.share ? h('span', {}, h('b', { class: 'warn' }, pin ? t('Yes') : exclusionText(ex.share)), h('br'), showExclusions(ex.why)) : t('No'));
+    fact(pin ? t('Coordinates') : t('Center'), fmtPos(...g.centroid));
 
     const elevButton = h('button', { class: 'link', onclick: async () => {
       elevButton.disabled = true;
-      elevButton.textContent = 'Checking…';
+      elevButton.textContent = t('Checking…');
       const at = g.centroid;
       try {
         const v = await fetchElevation(...at);
@@ -1331,15 +1380,15 @@ const COMPACT_LABEL_ZOOM = 13;
         refreshMarks();
       } catch (err) {
         elevButton.disabled = false;
-        elevButton.textContent = 'Check elevation';
-        toast(err.message);
+        elevButton.textContent = t('Check elevation');
+        toast(td(err.message));
       }
-    } }, m.elevation_m == null ? 'Check elevation' : 'Refresh');
-    fact(pin ? 'Elevation' : 'Elevation at center', h('span', {}, m.elevation_m == null ? '' : `${fmtElev(m.elevation_m)} `, elevButton));
+    } }, m.elevation_m == null ? t('Check elevation') : t('Refresh'));
+    fact(pin ? t('Elevation') : t('Elevation at center'), h('span', {}, m.elevation_m == null ? '' : `${fmtElev(m.elevation_m)} `, elevButton));
 
     return h('div', { class: 'editor' },
-      text('name', h('input', { type: 'text', class: 'title-input', maxLength: 200, placeholder: 'Name', 'aria-label': 'Name' })),
-      h('div', { class: 'statuses', role: 'group', 'aria-label': 'Status' }, STATUSES.map(s => h('button', {
+      text('name', h('input', { type: 'text', class: 'title-input', maxLength: 200, placeholder: t('Name'), 'aria-label': t('Name') })),
+      h('div', { class: 'statuses', role: 'group', 'aria-label': t('Status') }, STATUSES.map(s => h('button', {
         class: `status-btn${s === 'eliminated' ? ' hatch' : ''}`, 'aria-pressed': String(s === m.status), vars: { '--c': MARK_STATUSES[s].color },
         onclick: () => {
           m.status = s;
@@ -1349,11 +1398,11 @@ const COMPACT_LABEL_ZOOM = 13;
         },
       }, MARK_STATUSES[s].label))),
       h('dl', { class: 'facts' }, facts),
-      text('notes', h('textarea', { rows: 2, placeholder: 'Notes: owner, price, access, contact…', 'aria-label': 'Notes' })),
+      text('notes', h('textarea', { rows: 2, placeholder: t('Notes: owner, price, access, contact…'), 'aria-label': t('Notes') })),
       h('div', { class: 'actions' },
-        h('button', { onclick: () => startEdit(m.id) }, pin ? 'Move pin' : 'Edit vertices'),
-        h('button', { onclick: () => zoomTo(m) }, 'Zoom to'),
-        h('button', { class: 'danger', onclick: () => deleteMark(m.id) }, 'Delete'),
+        h('button', { onclick: () => startEdit(m.id) }, pin ? t('Move pin') : t('Edit vertices')),
+        h('button', { onclick: () => zoomTo(m) }, t('Zoom to')),
+        h('button', { class: 'danger', onclick: () => deleteMark(m.id) }, t('Delete')),
         extLink(gmaps(...g.centroid), 'Google Maps')));
   }
 
@@ -1382,10 +1431,10 @@ const COMPACT_LABEL_ZOOM = 13;
 
   function addMark(kind, points, details = {}) {
     const status = details.status ?? ui.newStatus;
-    const base = kind === 'pin' ? 'Lot' : 'Section';
+    const autoName = n => (kind === 'pin' ? t('Lot {number}', { number: n }) : t('Section {number}', { number: n }));
     let n = 1;
-    while (marks.some(m => m.name === `${base} ${n}`)) n++;
-    const m = cleanMark({ kind, points, status, name: details.name ?? `${base} ${n}` });
+    while (marks.some(m => m.name === autoName(n))) n++;
+    const m = cleanMark({ kind, points, status, name: details.name ?? autoName(n) });
     marks.push(m);
     ui.show[status] = true;
     const layer = makeLayer(m);
@@ -1410,7 +1459,7 @@ const COMPACT_LABEL_ZOOM = 13;
     const m = markById(id);
     if (!m) return;
     removeMarks([m]);
-    toast(`Deleted ${m.name || 'mark'}.`, 'Undo', undoDelete);
+    toast(t('Deleted {name}.', { name: m.name || t('mark') }), t('Undo'), undoDelete);
   }
   function undoDelete() {
     const entry = deleted.pop();
@@ -1422,7 +1471,9 @@ const COMPACT_LABEL_ZOOM = 13;
     saveNow();
     drawMarks();
     refreshMarks();
-    toast(list.length === 1 ? `Restored ${list[0].name || 'mark'}.` : `Restored ${list.length} items.`);
+    toast(list.length === 1
+      ? t('Restored {name}.', { name: list[0].name || t('mark') })
+      : t('Restored {count} items.', { count: list.length }));
   }
 
   // -------------------------------------------- modes: draw, pin, elevation, edit
@@ -1443,20 +1494,20 @@ const COMPACT_LABEL_ZOOM = 13;
     }
     $('modebar').hidden = !next;
     if (!next) return;
-    const cancel = h('button', { onclick: () => setMode(null) }, next.type === 'elevation' ? 'Done' : 'Cancel');
+    const cancel = h('button', { onclick: () => setMode(null) }, next.type === 'elevation' ? t('Done') : t('Cancel'));
     const bar = {
-      polygon: ['Click each corner of the land. Click the first corner again to finish.', [
-        h('button', { onclick: () => mode?.handler.deleteLastVertex() }, 'Undo corner'),
+      polygon: [t('Click each corner of the land. Click the first corner again to finish.'), [
+        h('button', { onclick: () => mode?.handler.deleteLastVertex() }, t('Undo corner')),
         h('button', { class: 'primary', onclick: () => {
-          if (mode?.handler._markers?.length >= 3) mode.handler.completeShape(); else toast('A section needs at least 3 corners.');
-        } }, 'Finish'), cancel]],
-      rectangle: ['Press and drag across the land.', [cancel]],
-      pin: ['Click the map to drop a pin.', [cancel]],
-      church: ['Click where the church stands. Zoom in first for accuracy.', [
-        h('a', { href: gmapsChurches(), target: '_blank', rel: 'noopener', onclick: e => { e.currentTarget.href = gmapsChurches(); } }, 'Look on Google Maps'), cancel]],
-      locate: [`Click where ${next.item?.name} is.`, [cancel]],
-      elevation: ['Click anywhere to read the elevation. Nothing is saved.', [cancel]],
-      edit: ['', [h('button', { class: 'primary', onclick: finishEdit }, 'Save changes'), cancel]],
+          if (mode?.handler._markers?.length >= 3) mode.handler.completeShape(); else toast(t('A section needs at least 3 corners.'));
+        } }, t('Finish')), cancel]],
+      rectangle: [t('Press and drag across the land.'), [cancel]],
+      pin: [t('Click the map to drop a pin.'), [cancel]],
+      church: [t('Click where the church stands. Zoom in first for accuracy.'), [
+        h('a', { href: gmapsChurches(), target: '_blank', rel: 'noopener', onclick: e => { e.currentTarget.href = gmapsChurches(); } }, t('Look on Google Maps')), cancel]],
+      locate: [t('Click where {name} is.', { name: td(next.item?.name) }), [cancel]],
+      elevation: [t('Click anywhere to read the elevation. Nothing is saved.'), [cancel]],
+      edit: ['', [h('button', { class: 'primary', onclick: finishEdit }, t('Save changes')), cancel]],
     }[next.type];
     $('mode-text').textContent = bar[0];
     $('mode-actions').replaceChildren(...bar[1]);
@@ -1508,19 +1559,19 @@ const COMPACT_LABEL_ZOOM = 13;
   map.on('click', e => mapAction(e.latlng));
 
   async function showElevation({ lat, lng }) {
-    const line = h('b', {}, 'Checking elevation…');
-    const copy = h('button', { disabled: true }, 'Copy');
+    const line = h('b', {}, t('Checking elevation…'));
+    const copy = h('button', { disabled: true }, t('Copy'));
     const box = h('div', { class: 'popup' }, line, h('div', {}, fmtPos(lat, lng)),
-      h('div', {}, `${fmtDist(nearestRoad(lat, lng).meters)} from PY02`),
-      h('div', { class: 'actions' }, copy, extLink(gmaps(lat, lng), 'Open in Google Maps')));
+      h('div', {}, t('{distance} from PY02', { distance: fmtDist(nearestRoad(lat, lng).meters) })),
+      h('div', { class: 'actions' }, copy, extLink(gmaps(lat, lng), t('Open in Google Maps'))));
     openPopup('elevation', null, [lat, lng], box, { minWidth: 210 });
     try {
       const v = await fetchElevation(lat, lng);
-      line.textContent = `${nf(v)} m above sea level`;
+      line.textContent = t('{meters} m above sea level', { meters: nf(v) });
       copy.disabled = false;
       copy.addEventListener('click', () => copyText(`${fmtPos(lat, lng)}, ${nf(v)} m`));
     } catch (err) {
-      line.textContent = err.message;
+      line.textContent = td(err.message);
     }
   }
 
@@ -1551,13 +1602,13 @@ const COMPACT_LABEL_ZOOM = 13;
     if (mode?.type !== 'edit') return;
     if (mode.church) {
       const { lat, lng } = mode.layer.getLatLng();
-      $('mode-text').textContent = `Drag the church. ${fmtDist(nearestRoad(lat, lng).meters)} to PY02`;
+      $('mode-text').textContent = t('Drag the church. {distance} to PY02', { distance: fmtDist(nearestRoad(lat, lng).meters) });
       return;
     }
     const { mark, layer } = mode, g = measure(mark.kind, layerPoints(layer));
     $('mode-text').textContent = mark.kind === 'pin'
-      ? `Drag the pin. ${fmtDist(g.center_m)} to PY02`
-      : `Drag the handles. ${fmtHa(g.area)}, edge ${fmtDist(g.edge_m)} from PY02`;
+      ? t('Drag the pin. {distance} to PY02', { distance: fmtDist(g.center_m) })
+      : t('Drag the handles. {area}, edge {distance} from PY02', { area: fmtHa(g.area), distance: fmtDist(g.edge_m) });
   }
   function stopEdit({ mark, church, layer }) {
     layer.off('edit drag', updateEditText);
@@ -1656,12 +1707,14 @@ const COMPACT_LABEL_ZOOM = 13;
         churches: [...new Map(placed.filter(Boolean).map(c => [c.id, c])).values()], marks: [...new Map(cleaned.filter(Boolean).map(m => [m.id, m])).values()], overrides: cleanOverrides(data.overrides), filters: data.filters, exclusions: data.exclusions, placed: cleanPlaced(data.placed),
       };
     } catch {
-      return toast('That file is not a backup from this map. Choose a file made with Export JSON.');
+      return toast(t('That file is not a backup from this map. Choose a file made with Export JSON.'));
     }
     const n = incoming.marks.length, k = incoming.churches.length, o = Object.keys(incoming.overrides).length;
-    const choice = await ask('Import backup',
-      `${file.name} has ${n} marks, ${k} added churches and ${o} category corrections. Merge adds them to what you have, and the file wins where both have the same item. Replace first removes your current ${marks.length} marks, ${customChurches.length} added churches and all corrections.`,
-      [[null, 'Cancel'], ['replace', 'Replace', 'danger'], ['merge', 'Merge', 'primary']]);
+    const choice = await ask(t('Import backup'),
+      t('{file} has {marks} marks, {churches} added churches and {corrections} category corrections. Merge adds them to what you have, and the file wins where both have the same item. Replace first removes your current {currentMarks} marks, {currentChurches} added churches and all corrections.', {
+        file: file.name, marks: n, churches: k, corrections: o, currentMarks: marks.length, currentChurches: customChurches.length,
+      }),
+      [[null, t('Cancel')], ['replace', t('Replace'), 'danger'], ['merge', t('Merge'), 'primary']]);
     if (!choice) return;
     setMode(null);
     closePopup();
@@ -1687,16 +1740,18 @@ const COMPACT_LABEL_ZOOM = 13;
     renderPlaces();
     drawMarks();
     refreshMarks();
-    toast(`Imported ${n} marks and ${k} churches.${bad ? ` Skipped ${bad} unreadable.` : ''}`);
+    toast(bad
+      ? t('Imported {marks} marks and {churches} churches. Skipped {bad} unreadable.', { marks: n, churches: k, bad })
+      : t('Imported {marks} marks and {churches} churches.', { marks: n, churches: k }));
   }
 
   async function clearAll() {
-    const ok = await ask('Clear all marks?', `This removes all ${marks.length} sections and pins. Churches you added stay. You can undo it until you close or reload the page.`,
-      [[null, 'Cancel'], [true, 'Clear all marks', 'danger']]);
+    const ok = await ask(t('Clear all marks?'), t('This removes all {count} sections and pins. Churches you added stay. You can undo it until you close or reload the page.', { count: marks.length }),
+      [[null, t('Cancel')], [true, t('Clear all marks'), 'danger']]);
     if (!ok) return;
     setMode(null);
     removeMarks(marks);
-    toast('All marks cleared.', 'Undo', undoDelete);
+    toast(t('All marks cleared.'), t('Undo'), undoDelete);
   }
 
   // ------------------------------------------------------------------ sidebar
@@ -1705,12 +1760,12 @@ const COMPACT_LABEL_ZOOM = 13;
     const area = s => marks.filter(m => m.status === s && m.kind !== 'pin').reduce((sum, m) => sum + metrics(m).area, 0);
     const kpi = (label, value, note) => h('div', {}, h('dt', {}, label), h('dd', {}, value, note ? h('small', {}, note) : null));
     $('kpis').replaceChildren(
-      kpi('Visible churches', String(visibleChurches.length),
+      kpi(t('Visible churches'), String(visibleChurches.length),
         CATS.map(k => `${CHURCH_STYLES[k].emoji} ${visibleChurches.filter(c => categoryOf(c) === k).length}`).join('   ')),
-      kpi('Church elevation', elev.length ? `${nf(Math.min(...elev))}–${nf(Math.max(...elev))} m` : 'n/a',
-        elev.length ? `average ${nf(elev.reduce((a, b) => a + b, 0) / elev.length)} m` : ' '),
-      kpi('Ideal land', fmtHa(area('ideal'))),
-      kpi('Eliminated land', fmtHa(area('eliminated'))));
+      kpi(t('Church elevation'), elev.length ? `${nf(Math.min(...elev))}–${nf(Math.max(...elev))} m` : t('n/a'),
+        elev.length ? t('average {meters} m', { meters: nf(elev.reduce((a, b) => a + b, 0) / elev.length) }) : ' '),
+      kpi(t('Ideal land'), fmtHa(area('ideal'))),
+      kpi(t('Eliminated land'), fmtHa(area('eliminated'))));
   }
 
   function setTab(tab) {
@@ -1727,7 +1782,7 @@ const COMPACT_LABEL_ZOOM = 13;
     ui.collapsed = on;
     $('app').classList.toggle('collapsed', on);
     $('collapse').textContent = on ? '›' : '‹';
-    $('collapse').title = on ? 'Show sidebar' : 'Hide sidebar';
+    $('collapse').title = on ? t('Show sidebar') : t('Hide sidebar');
     $('collapse').setAttribute('aria-expanded', String(!on));
     $('collapse').setAttribute('aria-label', $('collapse').title);
     map.invalidateSize({ animate: false });
@@ -1754,34 +1809,39 @@ const COMPACT_LABEL_ZOOM = 13;
       exclusions[group][key] = e.target.checked;
       exclusionsChanged();
     } }), ...label);
-    $('ex-rules').append(...Object.entries(RULES).map(([k, r]) => box('rules', k, r.label)));
-    const siteLink = (url, text, name) => { const a = extLink(url, `${text} ↗`); a.setAttribute('aria-label', `${name} ${text}, opens the developer's page`); return a; };
+    $('ex-rules').append(...Object.entries(RULES).map(([k, r]) => box('rules', k, RULE_DISPLAY[k])));
+    const siteLink = (url, text, name) => {
+      const label = td(text);
+      const a = extLink(url, `${label} ↗`);
+      a.setAttribute('aria-label', t('{name} {text}, opens the developer\'s page', { name: td(name), text: label }));
+      return a;
+    };
     const row = d => h('li', {},
-      box(d.group, d.id, d.name, d.listed ? h('span', { class: 'n' }, `${d.listed} lots`) : null),
+      box(d.group, d.id, td(d.name), d.listed ? h('span', { class: 'n' }, t('{count} lots', { count: d.listed })) : null),
       ...(d.links ?? (d.url ? [['Site', d.url]] : [])).map(([text, url]) => siteLink(url, text, d.name)),
-      h('button', { class: 'link', 'aria-label': `Show ${d.name} on the map`, onclick: () => {
+      h('button', { class: 'link', 'aria-label': t('Show {name} on the map', { name: td(d.name) }), onclick: () => {
         if (smallScreen()) setCollapsed(true);
         map.fitBounds([[d.box[0], d.box[1]], [d.box[2], d.box[3]]], { padding: [60, 60], maxZoom: 17, animate: false });
-      } }, 'Show'));
+      } }, t('Show')));
     for (const [p, list] of [['mt', MITIERRA], ['ot', OTHERS]]) {
       $(`ex-${p}`).append(...list.map(row));
       const setAll = on => { for (const d of list) exclusions[d.group][d.id] = on; exclusionsChanged(); };
       $(`${p}-all`).addEventListener('click', () => setAll(true));
       $(`${p}-none`).addEventListener('click', () => setAll(false));
     }
-    $('ot-note').textContent = OTHERS.length ? 'Most outlines were traced from satellite images, so the edges are approximate. Correct them in loteamientos.js.' : 'loteamientos.js is missing or empty.';
+    $('ot-note').textContent = OTHERS.length ? t('Most outlines were traced from satellite images, so the edges are approximate. Correct them in loteamientos.js.') : t('loteamientos.js is missing or empty.');
     const missing = window.LOTEAMIENTOS_UNLOCATED ?? [];
     $('ot-missing').hidden = !missing.length;
-    $('ex-missing').append(...missing.map(d => h('li', {}, h('span', { class: 'grow' }, d.name), siteLink(d.url, 'Site', d.name))));
-    $('mt-note').textContent = MITIERRA.length ? `Lot outlines copied from Mi Tierra's public map on ${window.MITIERRA.copied}.` : 'mitierra.js is missing, so no lots are excluded.';
-    if (MITIERRA.length) $('mt-note').append(' ', extLink('https://lotes.mitierra.com.py/mapa', 'Open their map ↗'));
+    $('ex-missing').append(...missing.map(d => h('li', {}, h('span', { class: 'grow' }, td(d.name)), siteLink(d.url, 'Site', d.name))));
+    $('mt-note').textContent = MITIERRA.length ? t('Lot outlines copied from Mi Tierra\'s public map on {date}.', { date: window.MITIERRA.copied }) : t('mitierra.js is missing, so no lots are excluded.');
+    if (MITIERRA.length) $('mt-note').append(' ', extLink('https://lotes.mitierra.com.py/mapa', t('Open their map ↗')));
     syncExclusions();
   }
 
-  const PRESETS = [[null, 'All'], [1, '≤1 km'], [3, '≤3 km'], [5, '≤5 km'], [10, '≤10 km']];
+  const PRESETS = [[null, t('All')], [1, '≤1 km'], [3, '≤3 km'], [5, '≤5 km'], [10, '≤10 km']];
   function syncDistance() {
     $('f-dist').value = filters.maxKm ?? SLIDER_MAX;
-    $('f-dist-out').textContent = filters.maxKm == null ? 'Any distance' : `up to ${filters.maxKm} km`;
+    $('f-dist-out').textContent = filters.maxKm == null ? t('Any distance') : t('up to {distance} km', { distance: filters.maxKm });
     [...$('f-presets').children].forEach((b, i) => b.setAttribute('aria-pressed', String(PRESETS[i][0] === filters.maxKm)));
   }
   function syncFilterInputs() {
@@ -1800,26 +1860,26 @@ const COMPACT_LABEL_ZOOM = 13;
 
     // Layer panel
     $('base-list').append(...Object.entries(BASES).map(([key, [label]]) => h('label', {},
-      h('input', { type: 'radio', name: 'base', checked: ui.base === key, onchange: () => { ui.base = key; applyLayers(); save(); } }), label)));
+      h('input', { type: 'radio', name: 'base', checked: ui.base === key, onchange: () => { ui.base = key; applyLayers(); save(); } }), td(label))));
     const overlay = (key, label, opts = {}) => h('label', { class: opts.disabled ? 'disabled' : '', title: opts.title }, h('input', {
       type: 'checkbox', id: `ov-${key}`, checked: ui[key] && !opts.disabled, disabled: opts.disabled,
       onchange: e => { ui[key] = e.target.checked; if (key === 'churches' && !ui.churches && popup?.type === 'church') closePopup(); if (key === 'openLand' && !ui.openLand && popup?.type === 'land') closePopup(); applyLayers(); save(); },
     }), label, opts.count ? h('span', { class: 'n', id: `ov-n-${key}` }) : null);
     $('overlay-list').append(
-      overlay('labels', 'Labels'),
-      overlay('road', 'Ruta PY02'),
-      overlay('openLand', 'Open land', { count: true, title: 'Set the minimum size in the Open land tab' }),
-      overlay('exclusion', 'Excluded areas', { title: 'Choose what is excluded in the Exclusions tab' }),
-      overlay('boundary', meta.has_boundary ? 'District boundary' : 'Boundary (not in OSM)',
-        { disabled: !meta.has_boundary, title: meta.has_boundary ? null : 'OpenStreetMap has no polygon for this district' }),
-      overlay('churches', 'Show churches'),
+      overlay('labels', t('Labels')),
+      overlay('road', t('Ruta PY02')),
+      overlay('openLand', t('Open land'), { count: true, title: t('Set the minimum size in the Open land tab') }),
+      overlay('exclusion', t('Excluded areas'), { title: t('Choose what is excluded in the Exclusions tab') }),
+      overlay('boundary', meta.has_boundary ? t('District boundary') : t('Boundary (not in OSM)'),
+        { disabled: !meta.has_boundary, title: meta.has_boundary ? null : t('OpenStreetMap has no polygon for this district') }),
+      overlay('churches', t('Show churches')),
       ...CATS.map(k => h('label', { class: 'sub' },
         h('input', { type: 'checkbox', id: `ov-${k}`, onchange: e => setCategory(k, e.target.checked) }),
         `${CHURCH_STYLES[k].emoji} ${CHURCH_STYLES[k].label}`, h('span', { class: 'n', id: `ov-n-${k}` }))),
       ...Object.entries(PLACE_STYLES).map(([k, s]) => h('label', {},
         h('input', { type: 'checkbox', id: `pl-${k}`, onchange: e => setPlaces(k, e.target.checked) }),
         `${s.emoji} ${s.label}`, h('span', { class: 'n', id: `pl-n-${k}` }))),
-      overlay('pills', 'Compact labels', { title: `Elevation and distance under each church, from zoom ${COMPACT_LABEL_ZOOM}` }));
+      overlay('pills', t('Compact labels'), { title: t('Elevation and distance under each church, from zoom {zoom}', { zoom: COMPACT_LABEL_ZOOM }) }));
     $('layers').open = ui.layersOpen;
     $('layers').addEventListener('toggle', () => { ui.layersOpen = $('layers').open; save(); });
 
@@ -1829,7 +1889,7 @@ const COMPACT_LABEL_ZOOM = 13;
     $('new-status').addEventListener('change', e => {
       ui.newStatus = e.target.value;
       save();
-      if (mode?.handler) { const t = mode.type; setMode(null); startTool(t); } // redraw in the new color
+      if (mode?.handler) { const tool = mode.type; setMode(null); startTool(tool); } // redraw in the new color
     });
     for (const b of document.querySelectorAll('[data-tool]')) b.addEventListener('click', () => startTool(b.dataset.tool));
     for (const id of ['tools', 'modebar', 'layers', 'toast', 'collapse']) {
@@ -1871,15 +1931,18 @@ const COMPACT_LABEL_ZOOM = 13;
         $('ro-pos').textContent = fmtPos(last.lat, last.lng);
         $('ro-dist').textContent = fmtDist(nearestRoad(last.lat, last.lng).meters);
         const why = excludedBy(last.lat, last.lng);
-        $('ro-ex').textContent = $('ro-ex').title = why.length ? `Excluded: ${why.join(', ')}` : '';
+        $('ro-ex').textContent = $('ro-ex').title = why.length ? t('Excluded: {reasons}', { reasons: showExclusions(why) }) : '';
       });
     });
     const road = meta.py02_elevation;
+    const creditTemplate = t('Data from {date}, refresh with {command}. ', {
+      date: new Date(meta.fetched_at).toLocaleDateString(I18N.dateLocale, { day: 'numeric', month: 'short', year: 'numeric' }),
+    });
+    const creditParts = creditTemplate.split('{command}');
     $('credit').append(
-      h('span', { class: 'long' }, road ? `PY02 elevation ${nf(road.min)}–${nf(road.max)} m. ` : '',
-        `Data from ${new Date(meta.fetched_at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}, refresh with `,
-        h('code', {}, 'python fetch_data.py'), '. '),
-      HOSTED.credit ?? '© OpenStreetMap contributors, Open-Meteo, Esri');
+      h('span', { class: 'long' }, road ? t('PY02 elevation {min}–{max} m. ', { min: nf(road.min), max: nf(road.max) }) : '',
+        creditParts[0], h('code', {}, 'python fetch_data.py'), creditParts[1]),
+      HOSTED.credit ?? t('© OpenStreetMap contributors, Open-Meteo, Esri'));
 
     $('gmaps-churches').addEventListener('click', e => { e.currentTarget.href = gmapsChurches(); });
     map.on('zoomend', applyPills);

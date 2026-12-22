@@ -3,6 +3,7 @@
 // The figures are planning rules of thumb, not building rules. Adjust them here.
 'use strict';
 (() => {
+  const { t } = window.I18N;
   const RULES = {
     seat: 0.933,      // m² of main salon per person, aisles included
     platform: 0.133,  // m² of platform per person, at least 12 and at most 120
@@ -18,8 +19,8 @@
     longest: 2.2,     // the building is at most this many times longer than wide
   };
   const SPACES = [
-    ['salon', 'Main salon', '#7c5cff'], ['foyer', 'Entrance hall', '#c79bff'], ['kitchen', 'Kitchen', '#ff6b6b'],
-    ['rooms', 'Meeting rooms', '#2ec4b6'], ['nursery', 'Nursery', '#ff8fc7'], ['offices', 'Offices', '#5aa9e6'], ['bathrooms', 'Bathrooms', '#4cc9f0'], ['storage', 'Storage and sound', '#a3b18a'],
+    ['salon', t('Main salon'), '#7c5cff'], ['foyer', t('Entrance hall'), '#c79bff'], ['kitchen', t('Kitchen'), '#ff6b6b'],
+    ['rooms', t('Meeting rooms'), '#2ec4b6'], ['nursery', t('Nursery'), '#ff8fc7'], ['offices', t('Offices'), '#5aa9e6'], ['bathrooms', t('Bathrooms'), '#4cc9f0'], ['storage', t('Storage and sound'), '#a3b18a'],
   ];
 
   /** Net floor areas for a number of people, in m². */
@@ -159,7 +160,7 @@
   const KEY = 'campo9-church-size.v2', $ = id => document.getElementById(id);
   const DEFAULTS = { width: 100, depth: 120, goal: 600, perCar: 3, free: 10 };
   const LIMITS = { width: [5, 1000], depth: [5, 1000], goal: [10, 20000], perCar: [1, 10], free: [0, 60] };
-  const nf = (v, d = 0) => v.toLocaleString('en-US', { maximumFractionDigits: d });
+  const nf = (v, d = 0) => v.toLocaleString(window.I18N.locale, { maximumFractionDigits: d });
   const el = (tag, props = {}, ...kids) => { const e = document.createElement(tag); for (const [k, v] of Object.entries(props)) if (k in e && k !== 'style') e[k] = v; else e.setAttribute(k, v); e.append(...kids); return e; };
   const svg = (tag, attrs = {}, text) => { const e = document.createElementNS('http://www.w3.org/2000/svg', tag); for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v); if (text != null) e.textContent = text; return e; };
 
@@ -172,9 +173,9 @@
 
   function drawPlan(plan) {
     const { width: W, depth: D } = lot, unit = Math.max(W / 440, D / 460), fs = 12 * unit, pad = 22 * unit;
-    const root = svg('svg', { viewBox: `${-pad} ${-pad} ${W + 2 * pad} ${D + 2.4 * pad}`, role: 'img', 'aria-label': plan ? `Plan of the lot with a church for ${plan.people} people` : 'Empty lot' });
+    const root = svg('svg', { viewBox: `${-pad} ${-pad} ${W + 2 * pad} ${D + 2.4 * pad}`, role: 'img', 'aria-label': plan ? t('Plan of the lot with a church for {people} people', { people: plan.people }) : t('Empty lot') });
     const box = ([x, y, w, h], attrs) => root.append(svg('rect', { x, y, width: w, height: h, ...attrs }));
-    const text = (x, y, t, attrs = {}) => root.append(svg('text', { x, y, 'font-size': fs, 'text-anchor': 'middle', 'dominant-baseline': 'central', ...attrs }, t));
+    const text = (x, y, label, attrs = {}) => root.append(svg('text', { x, y, 'font-size': fs, 'text-anchor': 'middle', 'dominant-baseline': 'central', ...attrs }, label));
     box([0, 0, W, D], { fill: '#2f5d3a', stroke: '#cfe8d3', 'stroke-width': unit * 1.5 });
     if (plan) {
       const [bx, by, bw, bd] = plan.buildingBox;
@@ -190,7 +191,7 @@
     }
     text(W / 2, -pad * .5, `${nf(W, 1)} m`);
     text(-pad * .5, D / 2, `${nf(D, 1)} m`, { transform: `rotate(-90 ${-pad * .5} ${D / 2})` });
-    text(W / 2, D + pad * .7, 'Street');
+    text(W / 2, D + pad * .7, t('Street'));
     $('sim-plan').replaceChildren(root);
   }
 
@@ -202,26 +203,26 @@
     for (const b of $('sim-presets').children) b.setAttribute('aria-pressed', String(b.dataset.w === String(lot.width) && b.dataset.d === String(lot.depth)));
     drawPlan(plan);
     if (!plan) {
-      answer.replaceChildren(el('b', {}, 'Too small'), el('span', {}, `${nf(lot.width * lot.depth)} m² cannot hold even a 10-person church with parking under these settings.`));
+      answer.replaceChildren(el('b', {}, t('Too small')), el('span', {}, t('{area} m² cannot hold even a 10-person church with parking under these settings.', { area: nf(lot.width * lot.depth) })));
       rows.replaceChildren();
       $('sim-table').hidden = true;
       return;
     }
     $('sim-table').hidden = false;
-    const goal = plan.people >= lot.goal ? `Your goal of ${nf(lot.goal)} fits.` : `That is ${nf(lot.goal - plan.people)} short of your goal of ${nf(lot.goal)}.`;
-    answer.replaceChildren(el('b', { className: plan.people >= lot.goal ? 'good' : 'short' }, `Up to ${nf(plan.people)} people`), el('span', {}, `on ${nf(lot.width * lot.depth)} m² (${nf(ha, 2)} ha). ${goal}`));
+    const goal = plan.people >= lot.goal ? t('Your goal of {goal} fits.', { goal: nf(lot.goal) }) : t('That is {short} short of your goal of {goal}.', { short: nf(lot.goal - plan.people), goal: nf(lot.goal) });
+    answer.replaceChildren(el('b', { className: plan.people >= lot.goal ? 'good' : 'short' }, t('Up to {people} people', { people: nf(plan.people) })), el('span', {}, t('on {area} m² ({hectares} ha). {goal}', { area: nf(lot.width * lot.depth), hectares: nf(ha, 2), goal })));
     const side = Math.sqrt(1 / RULES.walls), size = k => { const [, , w, h] = plan.spaces.find(s => s.key === k).box; return `${nf(w * side)} × ${nf(h * side)} m`; };
     const extra = {
-      salon: `${nf(plan.people)} seats and a ${nf(plan.platform)} m² platform, about ${size('salon')}, ${nf(plan.area.salon / plan.building * 100)}% of the building`,
-      rooms: `${plan.rooms} of about ${nf(plan.area.rooms / plan.rooms)} m²`,
+      salon: t('{seats} seats and a {platform} m² platform, about {size}, {share}% of the building', { seats: nf(plan.people), platform: nf(plan.platform), size: size('salon'), share: nf(plan.area.salon / plan.building * 100) }),
+      rooms: t('{rooms} of about {size} m²', { rooms: plan.rooms, size: nf(plan.area.rooms / plan.rooms) }),
     };
     const row = (color, name, note, area, i) => el('tr', {}, el('td', {}, el('i', { style: `background:${color}` }, i ?? '')), el('td', {}, name, note ? el('small', {}, note) : ''), el('td', {}, `${nf(area)} m²`));
     rows.replaceChildren(
       ...SPACES.map(([k, name, color], i) => plan.area[k] > 0 && row(color, name, extra[k], plan.area[k], i + 1)).filter(Boolean),
-      row('#4b5559', 'Walls and corridors', `${nf((RULES.walls - 1) * 100)}% extra`, plan.building - plan.net),
-      (() => { const r = row('transparent', 'Whole building', `one floor, ${nf(plan.buildingBox[2])} × ${nf(plan.buildingBox[3])} m`, plan.building); r.className = 'total'; return r; })(),
-      row('#8b999e', 'Parking and lanes', `${nf(plan.cars)} cars and ${nf(plan.motorcycles)} motorcycles, ${nf(plan.paved / plan.stalls.length)} m² per space`, plan.paved),
-      row('#2f5d3a', 'Free ground', `edges, paths, trees and drainage, ${nf(plan.free / plan.lotArea * 100)}% of the lot`, plan.free));
+      row('#4b5559', t('Walls and corridors'), t('{percent}% extra', { percent: nf((RULES.walls - 1) * 100) }), plan.building - plan.net),
+      (() => { const r = row('transparent', t('Whole building'), t('one floor, {width} × {depth} m', { width: nf(plan.buildingBox[2]), depth: nf(plan.buildingBox[3]) }), plan.building); r.className = 'total'; return r; })(),
+      row('#8b999e', t('Parking and lanes'), t('{cars} cars and {motorcycles} motorcycles, {area} m² per space', { cars: nf(plan.cars), motorcycles: nf(plan.motorcycles), area: nf(plan.paved / plan.stalls.length) }), plan.paved),
+      row('#2f5d3a', t('Free ground'), t('edges, paths, trees and drainage, {share}% of the lot', { share: nf(plan.free / plan.lotArea * 100) }), plan.free));
   }
 
   function init() {
@@ -231,7 +232,7 @@
       input.addEventListener('input', () => {
         const v = input.valueAsNumber, good = valid(key, v);
         input.setAttribute('aria-invalid', String(!good));
-        $('sim-error').textContent = good ? '' : `Enter a number from ${LIMITS[key][0]} to ${nf(LIMITS[key][1])}. The plan shows the last valid value.`;
+        $('sim-error').textContent = good ? '' : t('Enter a number from {min} to {max}. The plan shows the last valid value.', { min: LIMITS[key][0], max: nf(LIMITS[key][1]) });
         if (good) { lot[key] = v; update(); }
       });
     };

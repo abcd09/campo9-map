@@ -2,7 +2,7 @@
 @media (pointer: coarse) {
   button, select, #layers summary { min-height: 40px; }
   button.link { padding: 8px 4px; }
-  input[type=text], input[type=search], input[type=number], select, textarea { font-size: 16px; }
+  input[type=text], input[type=password], input[type=search], input[type=number], select, textarea { font-size: 16px; }
   input[type=checkbox], input[type=radio] { width: 20px; height: 20px; }
   input[type=range] { height: 32px; }
   .rules label, .check, #layers label { min-height: 38px; }
@@ -54,6 +54,9 @@
   .sheet-close { display: block; position: absolute; top: 8px; right: 8px; width: 44px; height: 44px; padding: 0; border: 0; background: none; color: var(--muted); font-size: 18px; }
   .head h1 { font-size: 16px; }
   #subtitle { display: none; }
+  .head { display: flex; flex-wrap: wrap; column-gap: 18px; }
+  .head h1, .head p { flex-basis: 100%; }
+  #lang, #sync-open { order: 5; margin: 0; }
   .kpis { grid-template-columns: repeat(4, 1fr); }
   .kpis div { padding: 5px 4px 5px 10px; }
   .kpis dt { font-size: 11px; line-height: 1.25; }
@@ -108,3 +111,8 @@
 .leaflet-right { right: env(safe-area-inset-right); }
 .sharp-link a { width: auto !important; height: auto !important; padding: 7px 9px; font: 600 12px/1.25 system-ui, sans-serif !important; text-align: center; border-radius: 6px; }
 #sync.warn { color: var(--danger); }
+#sync-open { display: block; font-size: 12.5px; }
+#sync-dialog { max-width: min(460px, calc(100vw - 24px)); }
+#sync-dialog ol { padding-left: 20px; margin: 0 0 12px; display: grid; gap: 8px; }
+#sync-dialog .warn:empty { display: none; }
+#sync-dialog input { margin: 4px 0 10px; }

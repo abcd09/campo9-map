@@ -1,6 +1,7 @@
 /* Phone menus: a bar at the bottom that opens Lists, Mark and Layers as sheets.
    Used by both online copies. On larger screens it stays out of the way. */
 (() => {
+  const { t } = window.I18N;
   const small = window.matchMedia('(max-width: 760px), (max-height: 500px)');
   const $ = id => document.getElementById(id);
   const app = $('app'), layers = $('layers'), tools = $('tools'), elev = $('ro-elev'), readout = $('readout');
@@ -18,9 +19,9 @@
   };
   const show = name => { for (const k of Object.keys(set)) set[k](k === name); };
 
-  const bar = el('nav', { id: 'phonebar', ariaLabel: 'Menus' });
+  const bar = el('nav', { id: 'phonebar', ariaLabel: t('Menus') });
   const buttons = {};
-  for (const [name, icon, text, target] of [['lists', '☰', 'Lists', 'sidebar'], ['tools', '✏️', 'Mark', 'tools'], ['layers', '🗺️', 'Layers', 'layers']]) {
+  for (const [name, icon, text, target] of [['lists', '☰', t('Lists'), 'sidebar'], ['tools', '✏️', t('Mark'), 'tools'], ['layers', '🗺️', t('Layers'), 'layers']]) {
     const b = buttons[name] = el('button', { type: 'button' }, el('span', { className: 'icon', ariaHidden: 'true' }, icon), text);
     b.dataset.menu = name;
     b.setAttribute('aria-controls', target);
@@ -33,10 +34,10 @@
   scrim.addEventListener('click', () => show(null));
   app.append(scrim);
 
-  const closer = () => { const b = el('button', { type: 'button', className: 'sheet-close', ariaLabel: 'Close' }, '✕'); b.addEventListener('click', () => show(null)); return b; };
+  const closer = () => { const b = el('button', { type: 'button', className: 'sheet-close', ariaLabel: t('Close') }, '✕'); b.addEventListener('click', () => show(null)); return b; };
   const head = title => el('div', { className: 'sheet-head' }, el('b', {}, title), closer());
-  tools.prepend(head('Mark and measure'));
-  layers.querySelector('summary').after(head('Layers'));
+  tools.prepend(head(t('Mark and measure')));
+  layers.querySelector('summary').after(head(t('Layers')));
   const listHead = document.querySelector('#sidebar .head');
   listHead.append(closer());
 
