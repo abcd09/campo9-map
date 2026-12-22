@@ -1,6 +1,7 @@
 /* Added to styles.css in the published phone copy. */
 @media (pointer: coarse) {
   button, select, #layers summary { min-height: 40px; }
+  .leaflet-touch .leaflet-control-zoom a, .leaflet-touch .leaflet-control-locate a { width: 40px; height: 40px; line-height: 40px; }
   button.link { padding: 8px 4px; }
   input[type=text], input[type=password], input[type=search], input[type=number], select, textarea { font-size: 16px; }
   input[type=checkbox], input[type=radio] { width: 20px; height: 20px; }
@@ -8,6 +9,20 @@
   .rules label, .check, #layers label { min-height: 38px; }
   .popup .actions a, .rules li > a { padding: 9px 4px; }
   .chips button, .chips.small button { padding: 6px 12px; }
+  .status-btn { min-height: 40px; }
+  .leaflet-container a.leaflet-popup-close-button {
+    top: 0; right: 0; z-index: 2; width: 40px; height: 40px; line-height: 40px; font-size: 20px;
+    background: var(--panel); border-radius: 0 10px 0 8px;
+  }
+  .popup h3 { padding-right: 44px; }
+  .leaflet-popup-content .title-input { width: calc(100% - 36px); }
+  .leaflet-popup-scrolled .title-input { width: 100%; }
+  /* leaflet-draw writes the small size and negative margins inline, hence !important. */
+  .leaflet-editing-icon {
+    width: 24px !important; height: 24px !important; margin-left: -12px !important; margin-top: -12px !important; border-radius: 50%;
+  }
+  /* The visible handle stays 24 px (middle handles keep their lower opacity); the clear halo is the touch area. */
+  .leaflet-editing-icon::before, .mark-pin::before { content: ""; position: absolute; inset: -8px; border-radius: 50%; }
 }
 #phonebar, #scrim, .sheet-head, .sheet-close { display: none; }
 
@@ -48,22 +63,24 @@
   #sidebar { height: calc(78vh - var(--bar)); height: calc(78dvh - var(--bar)); padding: 0; }
   #layers:not([open]) { display: none; }
 
-  .head, .sheet-head { position: relative; padding: 18px 60px 8px 16px; }
+  .head, .sheet-head { position: relative; padding: 12px 56px 3px 12px; }
   .sheet-head { display: block; font-size: 16px; }
-  .head::before, .sheet-head::before { content: ""; position: absolute; top: 7px; left: 50%; width: 40px; height: 4px; margin-left: -20px; border-radius: 4px; background: var(--line); }
+  .head::before, .sheet-head::before { content: ""; position: absolute; top: 6px; left: 50%; width: 40px; height: 4px; margin-left: -20px; border-radius: 4px; background: var(--line); }
   .sheet-close { display: block; position: absolute; top: 8px; right: 8px; width: 44px; height: 44px; padding: 0; border: 0; background: none; color: var(--muted); font-size: 18px; }
-  .head h1 { font-size: 16px; }
   #subtitle { display: none; }
-  .head { display: flex; flex-wrap: wrap; column-gap: 18px; }
-  .head h1, .head p { flex-basis: 100%; }
-  #lang, #sync-open { order: 5; margin: 0; }
-  .kpis { grid-template-columns: repeat(4, 1fr); }
-  .kpis div { padding: 5px 4px 5px 10px; }
-  .kpis dt { font-size: 11px; line-height: 1.25; }
-  .kpis dd { font-size: 13px; }
+  .head { display: flex; flex-wrap: wrap; align-items: center; column-gap: 12px; row-gap: 0; }
+  .head h1 { order: 1; flex: 1 1 100%; min-width: 0; margin: 0; font-size: 15px; line-height: 1.25; }
+  #lang { order: 2; }
+  #sync-open { order: 3; }
+  #lang, #sync-open { flex: none; min-height: 32px; margin: 0; padding: 3px 1px; font-size: 12.5px; }
+  #sync { order: 4; flex: 1 1 100%; margin: 0; color: var(--muted); font-size: 12px; line-height: 1.25; overflow-wrap: anywhere; }
+  .kpis { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .kpis div { min-width: 0; padding: 4px 2px 4px 7px; }
+  .kpis dt { font-size: 11px; line-height: 1.15; overflow-wrap: anywhere; }
+  .kpis dd { font-size: 12.5px; line-height: 1.2; overflow-wrap: anywhere; }
   .kpis small { display: none; }
-  .tabs { gap: 0; padding: 0 4px; z-index: 3; }
-  .tabs button { flex: 1 0 auto; min-height: 46px; padding: 0 5px; font-size: clamp(12px, 3.6vw, 14px); text-align: center; }
+  .tabs { gap: 0; padding: 0 2px; z-index: 3; }
+  .tabs button { flex: 1 0 auto; min-height: 42px; padding: 0 2px; font-size: clamp(11px, 3.35vw, 13px); text-align: center; }
   .tabs::-webkit-scrollbar { display: none; }
 
   /* The strip above the bar must not make a layer of its own, or the sheet would sit under the dimmed map. */
@@ -73,10 +90,12 @@
   #tools > * { margin: 0 !important; }
   #tools .sheet-head { grid-column: 1 / -1; margin: 0 -14px !important; }
   #tools button:not(.sheet-close) { min-height: 50px; text-align: left; padding: 8px 14px; font-size: 15px; }
+  #tools #ro-elev { display: flex; align-items: center; gap: 8px; }
   #tools .as { grid-column: 1 / -1; order: -1; justify-content: space-between; padding: 0; }
   #tools .sheet-head { order: -2; }
   #tools .as select { flex: 1; min-height: 44px; }
   #modebar { position: absolute !important; z-index: 1000; bottom: 30px; left: 8px; right: 8px; justify-content: space-between; }
+  #mode-text { min-width: 0; display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-height: 1.25; }
 
   #layers[open] { font-size: 15px; padding-bottom: 10px; }
   #layers fieldset { padding: 8px 16px; }
@@ -90,8 +109,13 @@
   #ro-ex:empty { display: none; }
 
   .leaflet-control-attribution { font-size: 9.5px; line-height: 1.5; }
-  .leaflet-bottom .leaflet-control-scale { margin-bottom: 62px; }
-  #toast { bottom: 64px; width: max-content; max-width: calc(100% - 24px); }
+  .leaflet-bottom .leaflet-control-scale { margin-bottom: 24px; }
+  #app:has(#modebar:not([hidden])) .leaflet-bottom .leaflet-control-scale,
+  #app:has(#readout:not(.empty)) .leaflet-bottom .leaflet-control-scale { display: none; }
+  /* Keep the right end clear of the popup close button while the toast is visible. */
+  #toast { z-index: 1150; top: calc(10px + env(safe-area-inset-top)); bottom: auto; left: calc(10px + env(safe-area-inset-left)); translate: none; width: max-content; max-width: calc(100% - 72px - env(safe-area-inset-left) - env(safe-area-inset-right)); }
+  /* The scrolling part starts below the close button, so text never slides under it. */
+  .leaflet-popup-scrolled { overflow-y: auto; overscroll-behavior: contain; margin-top: 40px; padding-right: 10px; }
 }
 /* On its side there is little height, so sheets open as panels at the edge. */
 @media (max-height: 500px) {

@@ -12,10 +12,12 @@
   const docId = key => key.replace(/[^A-Za-z0-9_.:@+-]/g, c => `~${c.codePointAt(0).toString(16)}~`);
   const wait = ms => new Promise(r => setTimeout(r, ms));
   const READY = '_ready'; // present once the storage has been filled
+  const STAMP_TTL = 300000; // a deletion only has to outlive stale reads, not block a later new item
 
   /**
-   * store.connect(handlers) starts listening and store.write([[id, record or null]]) saves.
-   * store.batch: how many records one write may carry.
+   * store.connect(handlers) starts listening and store.write([[id, record or null]], rev) saves.
+   * store.batch: how many records one write may carry. Stores that count their reads
+   * can use rev to refuse a write planned against older data.
    */
   window.makeSync = store => {
     let app, stopped = false, remote = null, base = new Map(), edited = new Map(), stamp = new Map();
@@ -30,10 +32,11 @@
     };
     const soon = ms => { clearTimeout(timer); timer = setTimeout(reconcile, ms); };
     const stop = (text, warn = true) => { stopped = true; clearTimeout(timer); clearTimeout(firstAnswer); say(text, warn); };
-    const write = list => Promise.race([store.write(list), wait(20000).then(() => { throw { code: 'unavailable' }; })]);
+    const write = (list, rev) => Promise.race([store.write(list, rev), wait(20000).then(() => { throw { code: 'unavailable' }; })]);
 
     /** Compare this device, the storage and the last agreed state; returns what to take in and what to send. */
     function plan() {
+      for (const [key, at] of stamp) if (!base.has(key) && (!Number.isFinite(at) || Date.now() - at >= STAMP_TTL)) stamp.delete(key);
       const local = values(app.items()), take = [], send = [];
       for (const key of new Set([...base.keys(), ...local.keys(), ...remote.keys()])) {
         const b = base.get(key), l = local.get(key), doc = remote.get(key);
@@ -58,6 +61,7 @@
       if (!filled && !owner && !edited.size) return say(t('Changes you make here sync across your devices'));
       running = true; again = false;
       try {
+        const plannedRev = store.revision?.();
         let { take, send } = plan();
         if (take.length && !app.busy()) {
           app.apply(take.map(k => [k, remote.get(k)?.value]));
@@ -78,18 +82,26 @@
             // The time of the edit, not of sending, so that the later edit wins after being offline.
             at: Math.max(edited.get(key) ?? Date.now(), (remote.get(key)?.at ?? 0) + 1, (stamp.get(key) ?? 0) + 1),
           }));
-          await write(part.map(({ key, value, at }) => [docId(key), value === undefined ? null : { key, value, at }]));
+          await write(part.map(({ key, value, at }) => [docId(key), value === undefined ? null : { key, value, at }]), plannedRev);
+          const current = values(app.items());
           for (const { key, text, value, at } of part) {
             sentAt.set(key, Date.now()); stamp.set(key, at);
+            if (current.get(key) === text) { edited.delete(key); last.delete(key); }
             if (value === undefined) { base.delete(key); remote.delete(key); } else { base.set(key, text); remote.set(key, { value, text, at }); }
           }
         }
         // Last, so an interrupted first upload is never read as deletions.
-        if (!filled) { await write([[READY, { at: Date.now() }]]); filled = true; }
+        if (!filled) { await write([[READY, { at: Date.now() }]], plannedRev); filled = true; }
         if (send.length) app.write();
         retry = 0;
-        say(t('Synced across your devices'));
-        if (take.length) soon(1500); else if (again) soon(send.length ? 300 : 16000);
+        const left = plan();
+        if (left.take.length || left.send.length) {
+          say(t('Saving to your account…'));
+          soon(left.send.length ? 300 : 1500);
+        } else {
+          say(t('Synced across your devices'));
+          if (again) soon(send.length ? 300 : 16000);
+        }
       } catch (e) {
         app.write();
         if (e?.code === 'conflict') soon(Math.min(10000, 300 * 2 ** retry++)); // another device saved first: its changes are in, so compare again
@@ -102,7 +114,7 @@
     }
 
     return {
-      state: () => ({ base: [...base], edited: [...edited], stamp: [...stamp].filter(([k]) => base.has(k)) }),
+      state: () => ({ base: [...base], edited: [...edited], stamp: [...stamp].filter(([k, at]) => base.has(k) || (Number.isFinite(at) && Date.now() - at < STAMP_TTL)) }),
       /** Called just before the app saves: note what was edited and when. */
       changed() {
         if (!app) return;

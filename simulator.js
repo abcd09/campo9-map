@@ -19,7 +19,7 @@
     longest: 2.2,     // the building is at most this many times longer than wide
   };
   const SPACES = [
-    ['salon', t('Main salon'), '#7c5cff'], ['foyer', t('Entrance hall'), '#c79bff'], ['kitchen', t('Kitchen'), '#ff6b6b'],
+    ['salon', t('Main salon'), '#9278ff'], ['foyer', t('Entrance hall'), '#c79bff'], ['kitchen', t('Kitchen'), '#ff6b6b'],
     ['rooms', t('Meeting rooms'), '#2ec4b6'], ['nursery', t('Nursery'), '#ff8fc7'], ['offices', t('Offices'), '#5aa9e6'], ['bathrooms', t('Bathrooms'), '#4cc9f0'], ['storage', t('Storage and sound'), '#a3b18a'],
   ];
 
@@ -54,17 +54,28 @@
    * street and meet a lane on the right that leads out.
    * Returns the cheapest set of aisles with enough stalls, or null.
    */
-  function park(W, D, bw, bd, want, streetward, laneFirst, cross) {
+  function park(W, D, bw, bd, want, streetward, laneFirst, cross, aisles) {
     const { stallWidth: sw, stallDepth: s, lane: l, edge: e, buildingEdge: be, gap } = RULES;
     const across = (streetward ? W : D) - 2 * e, side = (streetward ? bw : bd) + be + gap, far = (streetward ? bd : bw) + be + gap;
     const near = (streetward ? D : W) - e - (streetward && !cross ? 0 : l);
     const start = at => at + e < side - 1e-9 ? far : e; // where the building stops blocking
     const all = [];
-    for (const a of aislesOver(across, laneFirst)) {
-      const from = start(a.lane), counts = a.rows.map(r => Math.max(0, Math.floor((near - Math.max(from, start(r)) + 1e-9) / sw)));
-      const cells = counts.reduce((x, y) => x + y, 0);
-      if (cells > 1) all.push({ ...a, counts, holds: cells - 1 }); // one stall per aisle stays empty for turning
+    let spaces = 0, top = 0, next = 0;
+    for (const a of aisles ?? aislesOver(across, laneFirst)) {
+      const from = start(a.lane), counts = [];
+      let cells = 0;
+      for (const r of a.rows) {
+        const count = Math.max(0, Math.floor((near - Math.max(from, start(r)) + 1e-9) / sw));
+        counts.push(count);
+        cells += count;
+      }
+      if (cells <= 1) continue;
+      const holds = cells - 1; // one stall per aisle stays empty for turning
+      all.push({ lane: a.lane, rows: a.rows, counts, holds });
+      spaces += holds;
+      if (holds > top) { next = top; top = holds; } else if (holds > next) next = holds;
     }
+    if ((streetward && !cross ? top + next : spaces) < want) return null;
     all.sort((a, b) => b.holds - a.holds || (streetward ? 0 : b.lane - a.lane));
     const used = [];
     let left = want, paved = want * sw * s;
@@ -100,8 +111,14 @@
     return { stalls, lanes };
   }
 
+  function parkingAisles(W, D) {
+    const out = {};
+    for (const streetward of [false, true]) for (const laneFirst of [false, true]) out[`${streetward}${laneFirst}`] = aislesOver((streetward ? W : D) - 2 * RULES.edge, laneFirst);
+    return out;
+  }
+
   /** Lay out a church for this many people; null if it does not fit. With `best`, the plan that leaves most ground free. */
-  function layout(people, lot, best = true) {
+  function layout(people, lot, best = true, aisleSets = parkingAisles(lot.width, lot.depth)) {
     const { width: W, depth: D } = lot, r = RULES, p = program(people);
     const cars = Math.ceil(people / lot.perCar), motorcycles = Math.round(people / r.peoplePerMotorcycle), motoStalls = Math.ceil(motorcycles / r.motorcyclesPerStall);
     const iw = W - 2 * r.buildingEdge, id = D - 2 * r.buildingEdge, most = W * D * (1 - lot.free / 100) - p.building;
@@ -112,7 +129,7 @@
     for (let bw = low; bw <= high + 1e-9; bw += step) {
       const bd = p.building / bw;
       for (const [streetward, cross] of [[true, false], [true, true], [false, false]]) for (const laneFirst of [false, true]) {
-        const k = park(W, D, bw, bd, cars + motoStalls, streetward, laneFirst, cross);
+        const k = park(W, D, bw, bd, cars + motoStalls, streetward, laneFirst, cross, aisleSets[`${streetward}${laneFirst}`]);
         if (!k || k.paved > most || (found && k.paved >= found.k.paved)) continue;
         found = { k, bw, bd };
         if (!best) return found;
@@ -122,7 +139,7 @@
     const { k, bw, bd } = found, b = [r.buildingEdge, r.buildingEdge, bw, bd], drawn = boxes(k, D);
     // Motorcycles take the stalls nearest the building.
     const away = ([x, y, w, h]) => Math.hypot(Math.max(0, x + w / 2 - b[0] - bw), Math.max(0, y + h / 2 - b[1] - bd));
-    const stalls = drawn.stalls.sort((x, y) => away(x) - away(y)).map((box, i) => ({ box, moto: i < motoStalls }));
+    const stalls = drawn.stalls.map(box => ({ box, d: away(box) })).sort((x, y) => x.d - y.d).map(({ box }, i) => ({ box, moto: i < motoStalls }));
     return { people, ...p, cars, motorcycles, buildingBox: b, spaces: roomsIn(b, p), stalls, lanes: drawn.lanes, paved: k.paved, free: W * D - p.building - k.paved, lotArea: W * D };
   }
 
@@ -146,13 +163,14 @@
 
   /** The largest church that fits the lot, or null. */
   function largest(lot) {
-    const fits = n => layout(n, lot, false);
+    const aisleSets = parkingAisles(lot.width, lot.depth), fits = n => layout(n, lot, false, aisleSets);
     let low = 10, high = Math.min(20000, Math.max(11, Math.floor(lot.width * lot.depth)));
     if (!fits(low)) return null;
     while (high - low > 1) { const mid = (low + high) >> 1; if (fits(mid)) low = mid; else high = mid; }
     // Rows come in whole stalls, so a slightly larger church can fit where a smaller one just failed.
-    for (let n = low + Math.max(12, Math.round(low * .04)); n > low; n--) if (fits(n)) { low = n; break; }
-    return layout(low, lot);
+    const top = Math.min(20000, low + Math.min(25, Math.max(12, Math.round(low * .02))));
+    for (let n = top; n > low; n--) if (fits(n)) { low = n; break; }
+    return layout(low, lot, true, aisleSets);
   }
   window.CHURCH_SIZE = { RULES, program, layout, largest };
 
@@ -169,7 +187,7 @@
     const s = JSON.parse(localStorage.getItem(KEY));
     for (const k of Object.keys(DEFAULTS)) if (typeof s?.[k] === typeof DEFAULTS[k] && valid(k, s[k])) lot[k] = s[k];
   } catch { /* start with the defaults */ }
-  function valid(k, v) { return Number.isFinite(v) && v >= LIMITS[k][0] && v <= LIMITS[k][1]; }
+  function valid(k, v) { return Number.isFinite(v) && v >= LIMITS[k][0] && v <= LIMITS[k][1] && (k !== 'goal' || Number.isInteger(v)); }
 
   function drawPlan(plan) {
     const { width: W, depth: D } = lot, unit = Math.max(W / 440, D / 460), fs = 12 * unit, pad = 22 * unit;
@@ -180,7 +198,11 @@
     if (plan) {
       const [bx, by, bw, bd] = plan.buildingBox;
       for (const l of plan.lanes) box(l, { fill: '#59666b', stroke: '#59666b', 'stroke-width': unit * .5 });
-      for (const s of plan.stalls) box(s.box, { fill: s.moto ? '#e0a84f' : '#8b999e', stroke: '#dfe6e8', 'stroke-width': unit * .5 });
+      // One path per stall kind keeps large plans out of thousands of DOM nodes.
+      for (const moto of [true, false]) {
+        const d = plan.stalls.filter(s => s.moto === moto).map(({ box: [x, y, w, h] }) => `M${x} ${y}h${w}v${h}h${-w}z`).join('');
+        if (d) root.append(svg('path', { d, fill: moto ? '#e0a84f' : '#8b999e', stroke: '#dfe6e8', 'stroke-width': unit * .5 }));
+      }
       for (const s of plan.spaces) {
         const [, name, color] = SPACES.find(x => x[0] === s.key), [x, y, w, h] = s.box, i = SPACES.findIndex(x => x[0] === s.key) + 1;
         box(s.box, { fill: color, stroke: '#101618', 'stroke-width': unit });
@@ -195,8 +217,33 @@
     $('sim-plan').replaceChildren(root);
   }
 
-  function update() {
+  let frame = false, saveTimer = 0, saveDirty = false;
+  function saveNow() {
+    if (!saveDirty) return;
+    clearTimeout(saveTimer);
+    saveTimer = 0;
+    saveDirty = false;
     try { localStorage.setItem(KEY, JSON.stringify(lot)); } catch { /* not kept */ }
+  }
+  function saveSoon() {
+    saveDirty = true;
+    clearTimeout(saveTimer);
+    saveTimer = setTimeout(saveNow, 300);
+  }
+  function update() {
+    saveSoon();
+    render();
+  }
+  function updateSoon() {
+    saveSoon();
+    if (frame) return;
+    frame = true;
+    requestAnimationFrame(() => { frame = false; render(); });
+  }
+  window.addEventListener('pagehide', saveNow);
+  document.addEventListener('visibilitychange', () => { if (document.hidden) saveNow(); });
+
+  function render() {
     const plan = largest(lot), ha = lot.width * lot.depth / 1e4;
     const answer = $('sim-answer'), rows = $('sim-rows');
     $('sim-free-out').textContent = `${lot.free}%`;
@@ -225,6 +272,32 @@
       row('#2f5d3a', t('Free ground'), t('edges, paths, trees and drainage, {share}% of the lot', { share: nf(plan.free / plan.lotArea * 100) }), plan.free));
   }
 
+  function refreshError() {
+    const bad = Object.keys(DEFAULTS).find(k => $(`sim-${k}`).getAttribute('aria-invalid') === 'true');
+    $('sim-error').textContent = bad ? t('Enter a number from {min} to {max}. The plan shows the last valid value.', { min: LIMITS[bad][0], max: nf(LIMITS[bad][1]) }) : '';
+  }
+
+  /** Open with sizes found on the map; estimated ones say so in one line. */
+  function open(width, depth, estimated = false) {
+    const clamp = (key, value) => {
+      const [min, max] = LIMITS[key], v = Number.isFinite(value) ? value : DEFAULTS[key];
+      return Math.min(max, Math.max(min, v));
+    };
+    lot.width = clamp('width', width);
+    lot.depth = clamp('depth', depth);
+    for (const key of ['width', 'depth']) {
+      const input = $(`sim-${key}`);
+      input.value = lot[key];
+      input.removeAttribute('aria-invalid');
+    }
+    $('sim-estimate').hidden = !estimated;
+    $('sim-estimate').textContent = estimated ? t('These dimensions are estimates.') : '';
+    refreshError();
+    update();
+    if (!$('sim').open) $('sim').showModal();
+  }
+  window.CHURCH_SIZE.open = open;
+
   function init() {
     const field = (key) => {
       const input = $(`sim-${key}`);
@@ -232,17 +305,18 @@
       input.addEventListener('input', () => {
         const v = input.valueAsNumber, good = valid(key, v);
         input.setAttribute('aria-invalid', String(!good));
-        $('sim-error').textContent = good ? '' : t('Enter a number from {min} to {max}. The plan shows the last valid value.', { min: LIMITS[key][0], max: nf(LIMITS[key][1]) });
-        if (good) { lot[key] = v; update(); }
+        refreshError();
+        if (good) { lot[key] = v; updateSoon(); }
       });
     };
     Object.keys(DEFAULTS).forEach(field);
     $('sim-presets').append(...[[50, 60], [80, 100], [100, 120], [120, 150]].map(([w, d]) => el('button', {
       type: 'button', 'data-w': w, 'data-d': d,
-      onclick: () => { lot.width = w; lot.depth = d; for (const k of ['width', 'depth']) { $(`sim-${k}`).value = lot[k]; $(`sim-${k}`).removeAttribute('aria-invalid'); } $('sim-error').textContent = ''; update(); },
+      onclick: () => { lot.width = w; lot.depth = d; for (const k of ['width', 'depth']) { $(`sim-${k}`).value = lot[k]; $(`sim-${k}`).removeAttribute('aria-invalid'); } refreshError(); update(); },
     }, `${w} × ${d}`)));
-    $('sim-open').addEventListener('click', () => { update(); $('sim').showModal(); });
+    $('sim-open').addEventListener('click', () => { $('sim-estimate').hidden = true; update(); $('sim').showModal(); });
     $('sim-close').addEventListener('click', () => $('sim').close());
+    document.querySelector('.sim-in').addEventListener('submit', e => e.preventDefault());
     $('sim').addEventListener('click', e => { if (e.target === $('sim')) $('sim').close(); });
   }
   init();

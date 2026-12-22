@@ -52,8 +52,8 @@ const STORAGE_KEY = 'campo9-land-map.v1';
 const COMPACT_LABEL_ZOOM = 13;
 
 (() => {
-  const { t } = window.I18N;
-  const td = value => Object.hasOwn(window.ES ?? {}, value) && I18N.lang === 'es' ? t(value) : value;
+  const own = (obj, key) => Object.prototype.hasOwnProperty.call(obj, key);
+  const td = value => own(window.ES ?? {}, value) && I18N.lang === 'es' ? t(value) : value;
   const DATA = window.MAP_DATA;
   if (!window.L || !L.Draw || !DATA) {
     const p = document.createElement('p');
@@ -87,15 +87,17 @@ const COMPACT_LABEL_ZOOM = 13;
   const fmtDist = m => (m < 1000 ? `${nf(m)} m` : `${nf(m / 1000, 2)} km`);
   const fmtElev = m => (m == null ? t('n/a') : t('{meters} m asl', { meters: nf(m) }));
   const fmtHa = m2 => `${nf(m2 / 1e4, m2 < 1e6 ? 2 : 1)} ha`;
+  const fmtSide = v => nf(v, Math.abs(v - Math.round(v)) < .05 ? 0 : 1);
+  const fmtDims = ([width, depth]) => t('{width} × {depth} m', { width: fmtSide(width), depth: fmtSide(depth) });
   const fmtPos = (lat, lng) => `${lat.toFixed(6)}, ${lng.toFixed(6)}`;
+  const fmtDate = iso => new Date(`${iso}T12:00:00Z`).toLocaleDateString(I18N.dateLocale, { day: 'numeric', month: 'short', year: 'numeric' });
   const gmaps = (lat, lng) => `https://www.google.com/maps/search/?api=1&query=${lat.toFixed(6)},${lng.toFixed(6)}`;
   const gmapsChurches = () => { const c = map.getCenter(); return `https://www.google.com/maps/search/iglesia/@${c.lat.toFixed(6)},${c.lng.toFixed(6)},${map.getZoom()}z`; };
 // Set only by the published phone copy (phone_src/hosted.js), which cannot reach other sites.
   const HOSTED = window.MAP_HOSTED ?? {};
   // Phones, upright or on their side. styles.css uses the same limits.
   const smallScreen = () => window.matchMedia('(max-width: 760px), (max-height: 500px)').matches;
-  const extLink = (href, text) => h('a', { href, target: '_blank', rel: 'noopener' }, text);
-  const own = (obj, key) => Object.prototype.hasOwnProperty.call(obj, key);
+  const extLink = (href, text) => (/^https?:\/\//i.test(href) ? h('a', { href, target: '_blank', rel: 'noopener noreferrer' }, text) : h('span', {}, text));
   const newId = () => `m${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`;
 
   let toastTimer;
@@ -121,18 +123,19 @@ const COMPACT_LABEL_ZOOM = 13;
     });
   }
 
-  async function copyText(text) {
+  async function copyText(text, label = text) {
     try {
       await navigator.clipboard.writeText(text);
     } catch {
-      const textarea = h('textarea', { value: text });
+      const textarea = h('textarea', { value: text, readOnly: true });
+      textarea.style.cssText = 'position: fixed; opacity: 0;';
       document.body.append(textarea);
       textarea.select();
       const ok = document.execCommand('copy');
       textarea.remove();
       if (!ok) return toast(t('Could not copy. Coordinates: {text}', { text }));
     }
-    toast(t('Copied {text}', { text }));
+    toast(t('Copied {text}', { text: label }));
   }
 
   function download(name, text, type) {
@@ -162,6 +165,7 @@ const COMPACT_LABEL_ZOOM = 13;
     const kx = a / Math.sqrt(w) * Math.cos(lat0 * RAD) * RAD;
     const ky = a * (1 - e2) / w ** 1.5 * RAD;
     return {
+      kx, ky,
       fwd: ([lat, lng]) => [(lng - lng0) * kx, (lat - lat0) * ky],
       inv: ([x, y]) => [lat0 + y / ky, lng0 + x / kx],
     };
@@ -192,20 +196,120 @@ const COMPACT_LABEL_ZOOM = 13;
     return inside;
   }
 
-  // Every PY02 segment as [lat1, lng1, lat2, lng2]
+  /** Adjacent sides of a rectangle in metres, shorter side first. */
+  function rectDims(pts) {
+    if (pts.length < 3) return [0, 0];
+    const a = haversine(...pts[0], ...pts[1]), b = haversine(...pts[1], ...pts[2]);
+    return a <= b ? [a, b] : [b, a];
+  }
+
+  /** Approximate largest rectangle inside a polygon by turning it in 10° steps. */
+  function largestRectInPolygon(pts) {
+    if (pts.length < 3) return null;
+    const { centroid } = areaAndCentroid(pts);
+    const plane = localPlane(...centroid), xy = pts.map(plane.fwd);
+    const inside = (x, y, ring) => {
+      let yes = false;
+      for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+        const [x1, y1] = ring[i], [x2, y2] = ring[j];
+        if ((y1 > y) !== (y2 > y) && x < (x2 - x1) * (y - y1) / (y2 - y1) + x1) yes = !yes;
+      }
+      return yes;
+    };
+    const cells = 22;
+    let best = null;
+    for (let deg = 0; deg < 180; deg += 10) {
+      const cs = Math.cos(deg * RAD), sn = Math.sin(deg * RAD);
+      const ring = xy.map(([x, y]) => [x * cs + y * sn, y * cs - x * sn]);
+      const xs = ring.map(p => p[0]), ys = ring.map(p => p[1]);
+      const x0 = Math.min(...xs), y0 = Math.min(...ys), w = Math.max(...xs) - x0, h = Math.max(...ys) - y0;
+      if (w <= 0 || h <= 0) continue;
+      const cw = w / cells, ch = h / cells, heights = Array(cells).fill(0);
+      for (let row = 0; row < cells; row++) {
+        const y = y0 + (row + .5) * ch;
+        for (let col = 0; col < cells; col++) heights[col] = inside(x0 + (col + .5) * cw, y, ring) ? heights[col] + 1 : 0;
+        const stack = [];
+        for (let col = 0; col <= cells; col++) {
+          const now = col < cells ? heights[col] : 0;
+          while (stack.length && now < heights[stack[stack.length - 1]]) {
+            const height = heights[stack.pop()], left = stack.length ? stack[stack.length - 1] + 1 : 0, right = col - 1;
+            const rw = (right - left + 1) * cw, rd = height * ch, area = rw * rd;
+            if (!best || area > best.area) best = { width: rw, depth: rd, area };
+          }
+          if (col < cells) stack.push(col);
+        }
+      }
+    }
+    if (!best) return null;
+    const width = Math.min(best.width, best.depth), depth = Math.max(best.width, best.depth);
+    return { width, depth, area: width * depth };
+  }
+
+  // Every PY02 segment as [lat1, lng1, lat2, lng2], in the original order.
   const ROAD = DATA.py02.flatMap(line => line.slice(1).map((b, i) => [...line[i], ...b]));
+  const roadBox = segments => {
+    const b = [90, 180, -90, -180];
+    for (const [aLat, aLng, zLat, zLng] of segments) for (const [lat, lng] of [[aLat, aLng], [zLat, zLng]]) {
+      b[0] = Math.min(b[0], lat); b[1] = Math.min(b[1], lng); b[2] = Math.max(b[2], lat); b[3] = Math.max(b[3], lng);
+    }
+    return b;
+  };
+  // Long ways would barely be pruned as one box, so they are read in short chunks.
+  // The flat copy makes the thousands of grid lookups cheaper.
+  const roadNumbers = [];
+  const ROAD_WAYS = DATA.py02.map(line => {
+    const segments = line.slice(1).map((b, i) => [...line[i], ...b]), chunks = [];
+    for (let at = 0; at < segments.length; at += 12) {
+      const part = segments.slice(at, at + 12), start = roadNumbers.length / 4;
+      for (const segment of part) roadNumbers.push(...segment);
+      chunks.push({ segments: part, start, count: part.length, box: roadBox(part) });
+    }
+    return { chunks, box: roadBox(segments) };
+  });
+  const ROAD_FLAT = Float64Array.from(roadNumbers);
+  // A nearby vertex gives a valid upper bound at once, so far chunks are skipped from the start.
+  const ROAD_POINTS = DATA.py02.flatMap(line => line).sort((a, b) => a[1] - b[1]);
+  function roadSeed2(lat, lng, kx) {
+    let lo = 0, hi = ROAD_POINTS.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (ROAD_POINTS[mid][1] < lng) lo = mid + 1; else hi = mid;
+    }
+    let best = Infinity;
+    for (let i = Math.max(0, lo - 8); i < Math.min(ROAD_POINTS.length, lo + 9); i++) {
+      const p = ROAD_POINTS[i], dx = (p[1] - lng) * kx, dy = p[0] - lat;
+      best = Math.min(best, dx * dx + dy * dy);
+    }
+    return best;
+  }
+  // Keep borderline boxes: this small allowance covers floating-point rounding.
+  const ROAD_PRUNE_EPS2 = 1e-10;
+  function roadBoxLow2(box, lat, lng, kx) {
+    const xa = (box[1] - lng) * kx, xb = (box[3] - lng) * kx;
+    const x = xa <= 0 && xb >= 0 ? 0 : Math.min(Math.abs(xa), Math.abs(xb));
+    const y = lat < box[0] ? box[0] - lat : lat > box[2] ? lat - box[2] : 0;
+    return x * x + y * y;
+  }
 
   /** Closest point on PY02 (same method as fetch_data.py). */
   function nearestRoad(lat, lng) {
     const kx = Math.cos(lat * RAD);
     let best = Infinity, bLat = 0, bLng = 0;
-    for (const [aLat, aLng, cLat, cLng] of ROAD) {
-      const ax = (aLng - lng) * kx, ay = aLat - lat;
-      const dx = (cLng - aLng) * kx, dy = cLat - aLat;
-      const len2 = dx * dx + dy * dy;
-      const u = len2 ? Math.max(0, Math.min(1, -(ax * dx + ay * dy) / len2)) : 0;
-      const px = ax + u * dx, py = ay + u * dy, d = px * px + py * py;
-      if (d < best) { best = d; bLat = aLat + u * (cLat - aLat); bLng = aLng + u * (cLng - aLng); }
+    const seed = roadSeed2(lat, lng, kx);
+    for (const way of ROAD_WAYS) {
+      if (roadBoxLow2(way.box, lat, lng, kx) > Math.min(best, seed) + ROAD_PRUNE_EPS2) continue;
+      for (const chunk of way.chunks) {
+        if (roadBoxLow2(chunk.box, lat, lng, kx) > Math.min(best, seed) + ROAD_PRUNE_EPS2) continue;
+        for (let i = chunk.start, end = chunk.start + chunk.count; i < end; i++) {
+          const o = i * 4, aLat = ROAD_FLAT[o], aLng = ROAD_FLAT[o + 1], cLat = ROAD_FLAT[o + 2], cLng = ROAD_FLAT[o + 3];
+          const ax = (aLng - lng) * kx, ay = aLat - lat;
+          const dx = (cLng - aLng) * kx, dy = cLat - aLat;
+          const len2 = dx * dx + dy * dy;
+          const u = len2 ? Math.max(0, Math.min(1, -(ax * dx + ay * dy) / len2)) : 0;
+          const px = ax + u * dx, py = ay + u * dy, d = px * px + py * py;
+          if (d < best) { best = d; bLat = aLat + u * (cLat - aLat); bLng = aLng + u * (cLng - aLng); }
+        }
+      }
     }
     return { meters: haversine(lat, lng, bLat, bLng), point: [bLat, bLng] };
   }
@@ -220,14 +324,31 @@ const COMPACT_LABEL_ZOOM = 13;
       return Math.hypot(a[0] + u * dx - p[0], a[1] + u * dy - p[1]);
     };
     const side = (a, b, c) => Math.sign((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]));
+    const polyBox = [90, 180, -90, -180];
+    for (const [lat, lng] of pts) {
+      polyBox[0] = Math.min(polyBox[0], lat); polyBox[1] = Math.min(polyBox[1], lng);
+      polyBox[2] = Math.max(polyBox[2], lat); polyBox[3] = Math.max(polyBox[3], lng);
+    }
+    // Distance between the two boxes is a safe lower bound for every edge inside them.
+    const boxLow = box => {
+      const x = Math.max(polyBox[1] - box[3], box[1] - polyBox[3], 0) * plane.kx;
+      const y = Math.max(polyBox[0] - box[2], box[0] - polyBox[2], 0) * plane.ky;
+      return Math.hypot(x, y);
+    };
     let best = Infinity;
-    for (const [aLat, aLng, bLat, bLng] of ROAD) {
-      if (inPolygon(aLat, aLng, pts)) return 0;
-      const a = plane.fwd([aLat, aLng]), b = plane.fwd([bLat, bLng]);
-      for (let i = 0; i < poly.length; i++) {
-        const p = poly[i], q = poly[(i + 1) % poly.length];
-        if (side(a, b, p) !== side(a, b, q) && side(p, q, a) !== side(p, q, b)) return 0;
-        best = Math.min(best, pointSeg(p, a, b), pointSeg(a, p, q), pointSeg(b, p, q));
+    for (const way of ROAD_WAYS) {
+      if (boxLow(way.box) > best + .5) continue;
+      for (const chunk of way.chunks) {
+        if (boxLow(chunk.box) > best + .5) continue;
+        for (const [aLat, aLng, bLat, bLng] of chunk.segments) {
+          if (inPolygon(aLat, aLng, pts)) return 0;
+          const a = plane.fwd([aLat, aLng]), b = plane.fwd([bLat, bLng]);
+          for (let i = 0; i < poly.length; i++) {
+            const p = poly[i], q = poly[(i + 1) % poly.length];
+            if (side(a, b, p) !== side(a, b, q) && side(p, q, a) !== side(p, q, b)) return 0;
+            best = Math.min(best, pointSeg(p, a, b), pointSeg(a, p, q), pointSeg(b, p, q));
+          }
+        }
       }
     }
     return best;
@@ -270,7 +391,7 @@ const COMPACT_LABEL_ZOOM = 13;
       }
       return out;
     };
-    return { road: offset(0, 1), bandN: offset(EXCLUSION_M, 1), bandS: offset(EXCLUSION_M, -1), far: offset(MAX_NORTH_M, 1) };
+    return { road: offset(0, 1), bandN: offset(EXCLUSION_M, 1), bandS: offset(EXCLUSION_M, -1), far: offset(MAX_NORTH_M, 1), frame: offset(MAX_NORTH_M + 500, 1) };
   })();
   function roadLatAt(lng) {
     const r = ALONG.road, step = (r[r.length - 1][1] - r[0][1]) / (r.length - 1);
@@ -312,6 +433,13 @@ const COMPACT_LABEL_ZOOM = 13;
   }
   for (const r of Object.values(RULES)) r.shape = clockwise(r.ring());
 
+  /** Bounds of the search strip: north of PY02, between the two side roads. */
+  function targetStripBounds() {
+    const pts = [...ALONG.road, ...ALONG.frame].filter(([lat, lng]) => lng >= limitLng(WEST, lat) && lng <= limitLng(EAST, lat));
+    const b = DATA.meta.bbox;
+    return pts.length ? L.latLngBounds(pts) : L.latLngBounds([[b[0], b[1]], [b[2], b[3]]]);
+  }
+
   const boxOf = rings => {
     const b = [90, 180, -90, -180];
     for (const ring of rings) for (const [lat, lng] of ring) {
@@ -327,10 +455,11 @@ const COMPACT_LABEL_ZOOM = 13;
   for (const d of DEVELOPMENTS) { d.box = boxOf(d.lots); d.boxes = d.lots.map(l => boxOf([l])); }
 
   /** Names of every active exclusion covering a point. */
-  function excludedBy(lat, lng) {
-    const road = nearestRoad(lat, lng).meters, out = [];
-    for (const [k, r] of Object.entries(RULES)) if (exclusions.rules[k] && r.test(lat, lng, road)) out.push(r.label);
-    for (const d of DEVELOPMENTS) {
+  function excludedBy(lat, lng, road, developments = DEVELOPMENTS) {
+    const needsRoad = exclusions.rules.band || exclusions.rules.north;
+    const roadM = needsRoad ? road ?? nearestRoad(lat, lng).meters : 0, out = [];
+    for (const [k, r] of Object.entries(RULES)) if (exclusions.rules[k] && r.test(lat, lng, roadM)) out.push(r.label);
+    for (const d of developments) {
       if (exclusions[d.group][d.id] && inBox(lat, lng, d.box)
         && d.lots.some((l, i) => inBox(lat, lng, d.boxes[i]) && inPolygon(lat, lng, l))) out.push(d.name);
     }
@@ -341,21 +470,42 @@ const COMPACT_LABEL_ZOOM = 13;
 
   /** How much of a polygon is ruled out, sampled on a grid, and by what. */
   function exclusionShare(pts) {
+    if (pts.length < 3) {
+      const by = excludedBy(...pts[0]);
+      return { share: by.length ? .1 : 0, why: by };
+    }
     const why = new Set();
     const lats = pts.map(p => p[0]), lngs = pts.map(p => p[1]);
-    const lat0 = Math.min(...lats), lng0 = Math.min(...lngs), n = 45;
-    const dLat = (Math.max(...lats) - lat0) / n, dLng = (Math.max(...lngs) - lng0) / n;
+    const lat0 = Math.min(...lats), lng0 = Math.min(...lngs), lat1 = Math.max(...lats), lng1 = Math.max(...lngs);
+    // 30 × 30 stays within one percentage point on the current pieces and is much quicker.
+    const n = 30, dLat = (lat1 - lat0) / n, dLng = (lng1 - lng0) / n;
+    const overlaps = (a, b) => a[0] <= b[2] && a[2] >= b[0] && a[1] <= b[3] && a[3] >= b[1];
+    const near = DEVELOPMENTS.filter(d => exclusions[d.group][d.id] && overlaps([lat0, lng0, lat1, lng1], d.box));
+    // Edge crossings are the same for a whole row of samples, so they are sorted once.
+    const xs = pts.map(p => p[1]), ys = pts.map(p => p[0]);
+    const rowCrossings = lat => {
+      const out = [];
+      for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+        if ((ys[i] > lat) !== (ys[j] > lat)) out.push((xs[j] - xs[i]) * (lat - ys[i]) / (ys[j] - ys[i]) + xs[i]);
+      }
+      return out.sort((a, b) => a - b);
+    };
     let all = 0, hit = 0;
-    for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) {
-      const lat = lat0 + (i + .5) * dLat, lng = lng0 + (j + .5) * dLng;
-      if (!inPolygon(lat, lng, pts)) continue;
-      all++;
-      const by = excludedBy(lat, lng);
-      if (by.length) { hit++; by.forEach(x => why.add(x)); }
+    for (let i = 0; i < n; i++) {
+      const lat = lat0 + (i + .5) * dLat, crossings = rowCrossings(lat);
+      let at = 0, right = crossings.length;
+      for (let j = 0; j < n; j++) {
+        const lng = lng0 + (j + .5) * dLng;
+        while (at < crossings.length && crossings[at] <= lng) { at++; right--; }
+        if (right % 2 === 0) continue;
+        all++;
+        const by = excludedBy(lat, lng, undefined, near);
+        if (by.length) { hit++; by.forEach(x => why.add(x)); }
+      }
     }
     let share = all ? hit / all * 100 : 0;
     // Corners catch slivers that fall between the grid points.
-    for (const p of pts) for (const x of excludedBy(...p)) { why.add(x); share ||= .1; }
+    for (const p of pts) for (const x of excludedBy(p[0], p[1], undefined, near)) { why.add(x); share ||= .1; }
     return { share, why: [...why] };
   }
   function exclusionText(share) {
@@ -394,10 +544,13 @@ const COMPACT_LABEL_ZOOM = 13;
     base: 'satellite', labels: true, boundary: true, road: true, exclusion: true, churches: true, places: Object.fromEntries(Object.keys(PLACE_STYLES).map(k => [k, true])), pills: false, focus: false,
     openLand: true, land: { one: true, unrecorded: true, several: true, min: 50, doubt: false, sort: 'size', made: '' },
     show: Object.fromEntries(STATUSES.map(s => [s, true])), newStatus: 'eliminated', tab: 'churches',
+    markSort: 'newest', markFolded: Object.fromEntries(STATUSES.map(s => [s, false])), compare: [],
     collapsed: smallScreen(), layersOpen: !smallScreen(),
   });
 
   const UNNAMED = 'Unnamed church';
+  // Typed names stay as typed; only the generated unnamed placeholder is translated.
+  const churchName = c => (c.unnamed ? td(c.name) : c.name);
   const defaultExclusions = () => ({
     rules: Object.fromEntries(Object.keys(RULES).map(k => [k, true])),
     mitierra: Object.fromEntries(MITIERRA.map(d => [d.id, true])),
@@ -425,7 +578,7 @@ const COMPACT_LABEL_ZOOM = 13;
     const valid = points.every(([a, b]) => Number.isFinite(a) && Number.isFinite(b) && Math.abs(a) <= 90 && Math.abs(b) <= 180);
     if (!valid || (m.kind === 'pin' ? points.length !== 1 : points.length < 3)) return null;
     return {
-      id: typeof m.id === 'string' && m.id ? m.id : newId(),
+      id: typeof m.id === 'string' && m.id ? m.id.slice(0, 60) : newId(),
       kind: m.kind,
       name: String(m.name ?? '').slice(0, 200),
       notes: String(m.notes ?? '').slice(0, 20000),
@@ -441,9 +594,10 @@ const COMPACT_LABEL_ZOOM = 13;
     if (!isObj(c) || !Number.isFinite(c.lat) || !Number.isFinite(c.lon) || Math.abs(c.lat) > 90 || Math.abs(c.lon) > 180) return null;
     const str = (v, max) => (typeof v === 'string' ? v.slice(0, max) : '');
     const name = c.unnamed === true ? '' : str(c.name, 200);
+    const id = str(c.id, 60);
     return placeChurch({
       // The prefix keeps these apart from OSM ids such as "way/123".
-      id: str(c.id, 60).startsWith('user/') ? c.id : `user/${newId()}`,
+      id: id.startsWith('user/') ? id : `user/${newId()}`,
       custom: true, name: name || UNNAMED, unnamed: !name,
       category: own(CHURCH_STYLES, c.category) ? c.category : 'other', category_reason: 'added by you',
       denomination: str(c.denomination, 200), address: str(c.address, 300), notes: str(c.notes, 20000),
@@ -463,11 +617,14 @@ const COMPACT_LABEL_ZOOM = 13;
     return isObj(o) ? Object.fromEntries(Object.entries(o).filter(([, v]) => own(CHURCH_STYLES, v))) : {};
   }
 
-  let stored = {};
-  try { stored = JSON.parse(localStorage.getItem(STORAGE_KEY)) || HOSTED.saved || {}; } catch { stored = HOSTED.saved || {}; }
+  let stored = {}, storedText = null;
+  try {
+    storedText = localStorage.getItem(STORAGE_KEY);
+    stored = JSON.parse(storedText) || HOSTED.saved || {};
+  } catch { stored = HOSTED.saved || {}; }
   let marks = (Array.isArray(stored.marks) ? stored.marks : []).map(cleanMark).filter(Boolean);
   // Marks that came with the page are taken in once, so deleting one later sticks.
-  const batches = Array.isArray(stored.batches) ? stored.batches.filter(b => typeof b === 'string') : [];
+  let batches = Array.isArray(stored.batches) ? stored.batches.filter(b => typeof b === 'string') : [];
   if (window.ADDED_MARKS && !batches.includes(ADDED_MARKS.id)) {
     batches.push(ADDED_MARKS.id);
     marks.push(...ADDED_MARKS.marks.map(cleanMark).filter(m => m && !marks.some(x => x.id === m.id)));
@@ -480,7 +637,10 @@ const COMPACT_LABEL_ZOOM = 13;
   const ui = fill(defaultUi(), stored.ui);
   let exclusions = fill(defaultExclusions(), stored.exclusions);
   let view = isObj(stored.view) && [stored.view.lat, stored.view.lng, stored.view.zoom].every(Number.isFinite) ? stored.view : null;
+  let initializing = true; // opening the page must not write over another tab
   if (!own(MARK_STATUSES, ui.newStatus)) ui.newStatus = 'eliminated';
+  if (!['newest', 'largest', 'nearest-py02', 'far-church', 'name'].includes(ui.markSort)) ui.markSort = 'newest';
+  ui.compare = [...new Set(Array.isArray(ui.compare) ? ui.compare : [])].filter(id => typeof id === 'string' && marks.some(m => m.id === id)).slice(0, 10);
   // Places from the file, with positions the user gave to those that had none.
   const PLACES = (DATA.places ?? []).filter(p => own(PLACE_STYLES, p.category));
   const isUnlocated = p => p.lat == null || p.lon == null;
@@ -506,24 +666,171 @@ const COMPACT_LABEL_ZOOM = 13;
   ui.land.min = Math.min(200, Math.max(50, Math.round(ui.land.min / 10) * 10));
   const deleted = []; // undo stack of { marks, churches }
 
+  // Canonical text lets each saved item be compared without depending on key order.
+  const canon = v => (v && typeof v === 'object'
+    ? Array.isArray(v) ? `[${v.map(canon)}]` : `{${Object.keys(v).sort().filter(k => v[k] !== undefined).map(k => `${JSON.stringify(k)}:${canon(v[k])}`)}}`
+    : JSON.stringify(v));
+  const clone = v => JSON.parse(JSON.stringify(v));
+  const currentData = () => ({ marks, batches, overrides, churches: customChurches, exclusions, placed });
+
+  function readData(s) {
+    return {
+      marks: (Array.isArray(s.marks) ? s.marks : []).map(cleanMark).filter(Boolean),
+      batches: Array.isArray(s.batches) ? s.batches.filter(b => typeof b === 'string') : [],
+      overrides: cleanOverrides(s.overrides),
+      churches: (Array.isArray(s.churches) ? s.churches : []).map(cleanChurch).filter(Boolean),
+      exclusions: fill(defaultExclusions(), s.exclusions),
+      placed: cleanPlaced(s.placed),
+    };
+  }
+  function itemEntries(s) {
+    return new Map([...sharedItems(s)].map(([key, value]) => [key, { value, text: canon(value) }]));
+  }
+  function itemTexts(s) {
+    return new Map([...sharedItems(s)].map(([key, value]) => [key, canon(value)]));
+  }
+  function replaceContents(target, source) {
+    for (const k of Object.keys(target)) delete target[k];
+    return Object.assign(target, source);
+  }
+
+  /** Rebuild the data fields from merged sync-shaped items. */
+  function dataFromItems(items) {
+    const out = { marks: [], churches: [], overrides: {}, placed: {}, exclusions: defaultExclusions(), batches: [] };
+    for (const [key, entry] of items) {
+      const kind = key.slice(0, key.indexOf(':')), id = key.slice(kind.length + 1), value = entry.value;
+      if (kind === 'mark') {
+        const m = cleanMark(value);
+        if (m && m.id === id) out.marks.push(m);
+      } else if (kind === 'church') {
+        const c = cleanChurch(value);
+        if (c && c.id === id) out.churches.push(c);
+      } else if (kind === 'category' && own(CHURCH_STYLES, value)) out.overrides[id] = value;
+      else if (kind === 'place') out.placed[id] = value;
+      else if (kind === 'allow') {
+        const group = id.slice(0, id.indexOf(':')), item = id.slice(id.indexOf(':') + 1);
+        if (value === true && own(out.exclusions, group) && own(out.exclusions[group], item)) out.exclusions[group][item] = false;
+      } else if (kind === 'batch' && value === true) out.batches.push(id);
+    }
+    out.placed = cleanPlaced(out.placed);
+    return out;
+  }
+
+  /** Put merged data in place, keeping object identity so open editors stay live. */
+  function adoptData(next, changedKeys) {
+    const oldMarks = new Map(marks.map(m => [m.id, m]));
+    marks = next.marks.map(m => {
+      const old = oldMarks.get(m.id);
+      return old ? replaceContents(old, m) : m;
+    });
+    if (!marks.some(m => m.id === selectedMark)) selectedMark = null;
+    batches = next.batches;
+    overrides = next.overrides;
+    placed = next.placed;
+    exclusions = next.exclusions;
+    if (changedKeys.some(key => key.startsWith('church:'))) {
+      const oldChurches = new Map(customChurches.map(c => [c.id, c]));
+      rebuildChurches(next.churches.map(c => {
+        const old = oldChurches.get(c.id);
+        return old ? replaceContents(old, c) : c;
+      }));
+    }
+    metricsCache.clear();
+  }
+
+  // What STORAGE_KEY held when this tab last read or wrote it. Local changes
+  // measured against this win when another tab writes at the same time.
+  let baseItems = itemTexts(currentData());
+  let lastStoredText = storedText;
+
+  // While someone is typing or drawing, item updates wait here. The value is
+  // the local item text at that moment; while it still matches, the item itself
+  // has not been edited since, so the waiting update may still be applied.
+  const deferredExternal = new Map();
+
+  /** Merge the data another tab saved into this tab, item by item. */
+  function mergeData(incoming, defer = false) {
+    const local = itemEntries(currentData()), remote = itemEntries(incoming);
+    const merged = new Map(), changed = [], deferred = new Map();
+    for (const key of new Set([...baseItems.keys(), ...local.keys(), ...remote.keys()])) {
+      const l = local.get(key), r = remote.get(key);
+      const waiting = deferredExternal.has(key) && l?.text === deferredExternal.get(key);
+      const use = !waiting && l?.text !== baseItems.get(key) ? l : r;
+      if (use) merged.set(key, use);
+      if (use?.text !== l?.text) {
+        changed.push(key);
+        if (defer) deferred.set(key, l?.text);
+      }
+    }
+    return { data: dataFromItems(merged), changed, deferred };
+  }
+
+  /** Merge stored data; apply it now unless typing or drawing makes that unsafe. */
+  function takeInStored(text) {
+    let saved;
+    try { saved = JSON.parse(text); } catch { return null; }
+    if (!isObj(saved)) return null;
+    const incoming = readData(saved);
+    const defer = busy();
+    const merged = mergeData(incoming, defer);
+    baseItems = itemTexts(incoming);
+    lastStoredText = text;
+    deferredExternal.clear();
+    if (defer) {
+      for (const [key, text] of merged.deferred) deferredExternal.set(key, text);
+      return merged;
+    }
+    if (merged.changed.length) {
+      adoptData(merged.data, merged.changed);
+      renderExternal();
+      if (relevantExternalChange(merged.changed)) toast(t('Updated from another tab.'));
+    }
+    return merged;
+  }
+
+  function updateSaveWarning() {
+    const box = $('save-warning');
+    if (!box) return;
+    box.hidden = !saveFailed;
+    if (saveFailed && !box.firstChild) {
+      box.replaceChildren(
+        h('span', {}, t('This browser is not saving your marks.')),
+        h('button', { type: 'button', onclick: exportJson }, t('Export JSON')));
+    }
+  }
+
   let saveTimer, saveFailed = false;
   function saveNow() {
-    HOSTED.sync?.changed();
-    writeState();
+    writeState(true);
   }
-  function writeState() {
+  function writeState(edited = false) {
     clearTimeout(saveTimer);
     saveTimer = null;
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify({ marks, batches, overrides, churches: customChurches, exclusions, placed, filters, ui, view, sync: HOSTED.sync?.state() }));
+      const text = localStorage.getItem(STORAGE_KEY);
+      let data = null;
+      if (text != null && (text !== lastStoredText || deferredExternal.size)) {
+        const merged = takeInStored(text);
+        if (merged?.changed.length) data = merged.data;
+      }
+      data ??= currentData();
+      if (edited) HOSTED.sync?.changed();
+      const out = JSON.stringify({ marks: data.marks, batches: data.batches, overrides: data.overrides, churches: data.churches, exclusions: data.exclusions, placed: data.placed, filters, ui, view, sync: HOSTED.sync?.state() });
+      localStorage.setItem(STORAGE_KEY, out);
+      lastStoredText = out;
+      baseItems = itemTexts(data);
       saveFailed = false;
     } catch {
       if (!saveFailed) toast(t('This browser is not saving your marks. Use Export JSON to keep them.'));
       saveFailed = true;
     }
+    updateSaveWarning();
   }
   function save() { clearTimeout(saveTimer); saveTimer = setTimeout(saveNow, 250); }
   window.addEventListener('pagehide', () => { if (saveTimer) saveNow(); });
+  window.addEventListener('storage', e => {
+    if (e.key === STORAGE_KEY && e.newValue && e.newValue !== lastStoredText) takeInStored(e.newValue);
+  });
 
   // ------------------------------------------------------------------ syncing
   // The phone copy shares these between devices, one record per item. Filters,
@@ -576,9 +883,28 @@ const COMPACT_LABEL_ZOOM = 13;
     renderPlaces();
     drawMarks();
     refreshMarks();
+    refreshOpenPopup();
   }
 
   const categoryOf = c => (own(overrides, c.id) ? overrides[c.id] : c.category);
+
+  /** Nearest church of any kind, and the nearest evangelical one when that is farther. */
+  function nearestChurch(lat, lng) {
+    let church = null, meters = Infinity, evangelical = null, evangelicalMeters = Infinity;
+    for (const c of churches) {
+      const d = haversine(lat, lng, c.lat, c.lon);
+      if (d < meters) { church = c; meters = d; }
+      if (categoryOf(c) === 'evangelical' && d < evangelicalMeters) { evangelical = c; evangelicalMeters = d; }
+    }
+    return church ? { church, meters, evangelical: evangelical && evangelical !== church ? { church: evangelical, meters: evangelicalMeters } : null } : null;
+  }
+  const nearestText = near => `${churchName(near.church)}, ${fmtDist(near.meters)}`;
+
+  const categoryReason = reason => {
+    if (reason?.startsWith('tag: ')) return t('tag: {tag}', { tag: reason.slice(5) });
+    if (reason?.startsWith('name: ')) return t('name: {text}', { text: reason.slice(6) });
+    return td(reason);
+  };
 
   // ---------------------------------------------------------------------- map
   L.drawLocal.draw.handlers.polygon.tooltip.start = t('Click to start drawing shape.');
@@ -594,9 +920,10 @@ const COMPACT_LABEL_ZOOM = 13;
   L.control.scale({ imperial: false, position: 'bottomleft' }).addTo(map);
   const [S, W, N, E] = DATA.meta.bbox;
   if (view) map.setView([view.lat, view.lng], view.zoom);
-  else map.setView(DATA.meta.town_center, 12);
+  else if (DATA.meta.has_boundary) map.fitBounds([[S, W], [N, E]], { animate: false });
+  else map.fitBounds(targetStripBounds(), { padding: [30, 30], animate: false });
 
-  for (const [name, z] of [['labels', 250], ['boundary', 380], ['land', 385], ['exclusion', 390], ['lots', 395], ['marks', 410], ['road', 430], ['connector', 440]]) {
+  for (const [name, z] of [['labels', 250], ['boundary', 380], ['land', 385], ['exclusion', 390], ['lots', 395], ['marks', 410], ['location', 415], ['road', 430], ['connector', 440]]) {
     map.createPane(name).style.zIndex = z;
     if (name === 'labels') map.getPane(name).style.pointerEvents = 'none';
   }
@@ -659,6 +986,7 @@ const COMPACT_LABEL_ZOOM = 13;
     toggleLayer(landLayer, ui.openLand);
     toggleLayer(roadLayer, ui.road);
     toggleLayer(churchLayer, ui.churches);
+    for (const label of document.querySelectorAll('#overlay-list label.sub')) label.classList.toggle('dim', !ui.churches);
     applyPills();
   }
   function applyPills() { $('map').classList.toggle('pills', ui.pills && map.getZoom() >= COMPACT_LABEL_ZOOM); }
@@ -666,9 +994,28 @@ const COMPACT_LABEL_ZOOM = 13;
   // ------------------------------------------------------------------- popups
   let popup = null; // { type, id, layer }
 
+  const popupTopPad = () => HOSTED.phone && smallScreen() ? 10 : 70;
+  // Margins, border and tip sit outside Leaflet's content height limit, so measure them once it is open.
+  function popupChrome(layer) {
+    const element = layer.getElement(), content = element?.querySelector('.leaflet-popup-content');
+    const wrapper = element?.querySelector('.leaflet-popup-content-wrapper'), tip = element?.querySelector('.leaflet-popup-tip-container');
+    if (!content || !wrapper) return 50;
+    return Math.max(0, wrapper.offsetHeight - content.offsetHeight) + (tip?.offsetHeight ?? 0);
+  }
+  const popupMaxHeight = () => smallScreen() ? Math.max(100, $('map').clientHeight - popupTopPad() - 84) : null;
+  function updatePopupMaxHeight() {
+    if (!popup) return;
+    const maxHeight = smallScreen()
+      ? Math.max(100, $('map').clientHeight - popupTopPad() - 34 - popupChrome(popup.layer))
+      : null;
+    if (popup.layer.options.maxHeight === maxHeight) return;
+    popup.layer.options.maxHeight = maxHeight;
+    if (popup.layer.isOpen()) popup.layer.update();
+  }
+
   function openPopup(type, id, latlng, content, options = {}) {
     closePopup();
-    const layer = L.popup({ maxWidth: Math.min(320, $('map').clientWidth - 62), minWidth: Math.min(270, $('map').clientWidth - 62), autoPanPaddingTopLeft: [10, HOSTED.phone && smallScreen() ? 10 : 70], autoPanPaddingBottomRight: [10, 34], maxHeight: smallScreen() ? Math.max(170, $('map').clientHeight - (HOSTED.phone ? 100 : 150)) : null, ...options })
+    const layer = L.popup({ maxWidth: Math.min(320, $('map').clientWidth - 62), minWidth: Math.min(270, $('map').clientWidth - 62), autoPanPaddingTopLeft: [10, popupTopPad()], autoPanPaddingBottomRight: [10, 34], maxHeight: popupMaxHeight(), ...options })
       .setLatLng(latlng).setContent(content);
     popup = { type, id, layer };
     layer.openOn(map);
@@ -677,8 +1024,11 @@ const COMPACT_LABEL_ZOOM = 13;
     // the map would take the click and close it. Stop the click here instead.
     layer.getElement().addEventListener('click', e => e.stopPropagation());
     layer.getElement().querySelector('.leaflet-popup-close-button')?.setAttribute('aria-label', t('Close popup'));
+    updatePopupMaxHeight();
   }
   function closePopup() { if (popup) map.closePopup(popup.layer); }
+  window.addEventListener('resize', updatePopupMaxHeight);
+  window.visualViewport?.addEventListener('resize', updatePopupMaxHeight);
 
   map.on('popupclose', e => {
     if (!popup || e.popup !== popup.layer) return;
@@ -687,7 +1037,142 @@ const COMPACT_LABEL_ZOOM = 13;
     if (type === 'church') selectChurch(null);
     if (type === 'place') { drawConnector(null); highlightPlace(null); }
     if (type === 'land') selectLand(null);
+    setTimeout(flushExternalRender);
   });
+
+  // ------------------------------------------------------------- my location
+  let locWatch = null, locMarker = null, locCircle = null, locFix = null, locButton = null, locCentered = false;
+
+  function setLocButton(on) {
+    if (!locButton) return;
+    locButton.classList.toggle('loc-on', on);
+    locButton.setAttribute('aria-pressed', String(on));
+    locButton.title = on ? t('Turn location off') : t('My location');
+    locButton.setAttribute('aria-label', locButton.title);
+  }
+
+  function stopLocation() {
+    if (locWatch != null) navigator.geolocation.clearWatch(locWatch);
+    locWatch = locFix = null;
+    locCentered = false;
+    if (locMarker) locMarker.remove();
+    if (locCircle) locCircle.remove();
+    locMarker = locCircle = null;
+    if (popup?.type === 'location') closePopup();
+    setLocButton(false);
+  }
+
+  function locationPopup() {
+    const { lat, lng, accuracy } = locFix;
+    const road = nearestRoad(lat, lng).meters, why = showExclusions(excludedBy(lat, lng, road));
+    const fact = (k, v) => [h('dt', {}, k), h('dd', {}, v)];
+    return h('div', { class: 'popup' }, h('h3', {}, t('My location')),
+      h('dl', { class: 'facts' },
+        fact(t('Coordinates'), fmtPos(lat, lng)),
+        fact(t('Accuracy'), Number.isFinite(accuracy) ? t('±{meters} m', { meters: nf(accuracy) }) : t('Not available')),
+        fact(t('Distance to PY02'), fmtDist(road)),
+        fact(t('Excluded area'), why || t('No'))),
+      h('div', { class: 'actions' },
+        h('button', { onclick: () => addMark('pin', [[lat, lng]]) }, t('Drop pin here')),
+        h('button', { class: 'link', onclick: () => map.setView([lat, lng], Math.max(map.getZoom(), 16)) }, t('Centre on me'))));
+  }
+
+  function gotLocation(pos) {
+    const { latitude: lat, longitude: lng, accuracy } = pos.coords;
+    locFix = { lat, lng, accuracy };
+    if (!locMarker) {
+      locCircle = L.circle([lat, lng], { pane: 'location', radius: accuracy || 0, color: '#2f80ff', weight: 1, opacity: .7, fillColor: '#2f80ff', fillOpacity: .12, interactive: false }).addTo(map);
+      locMarker = L.marker([lat, lng], {
+        pane: 'location', alt: t('My location'), riseOnHover: true,
+        icon: L.divIcon({ className: 'location-dot', iconSize: [18, 18], iconAnchor: [9, 9], html: h('span') }),
+      }).addTo(map);
+      locMarker.on('click', e => {
+        L.DomEvent.stopPropagation(e);
+        if (locFix) openPopup('location', null, [locFix.lat, locFix.lng], locationPopup(), { minWidth: 220 });
+      });
+    } else {
+      locMarker.setLatLng([lat, lng]);
+      locCircle.setLatLng([lat, lng]);
+      locCircle.setRadius(accuracy || 0);
+    }
+    if (!locCentered) {
+      locCentered = true;
+      const away = haversine(lat, lng, ...DATA.meta.town_center);
+      if (away <= 30000) map.setView([lat, lng], Math.max(map.getZoom(), 16));
+      else toast(t('You are about {distance} from Campo 9, so the map stayed here.', { distance: fmtDist(away) }));
+    }
+    if (popup?.type === 'location') { popup.layer.options.autoPan = false; popup.layer.setLatLng([lat, lng]).setContent(locationPopup()); }
+  }
+
+  function locationError(err) {
+    if (locFix && err?.code !== 1) return; // a weak moment: keep the last position and wait
+    toast(err?.code === 1
+      ? t('This page is not allowed to use your location here. Open the map in its own tab or allow location in the browser.')
+      : err?.code === 3
+        ? t('The location answer took too long. Try again.')
+        : t('The device could not find your position. Turn on location and try again.'));
+    stopLocation();
+  }
+
+  function toggleLocation() {
+    if (locWatch != null) return stopLocation();
+    if (!('geolocation' in navigator)) return toast(t('This browser does not offer location.'));
+    try {
+      locWatch = navigator.geolocation.watchPosition(gotLocation, locationError, { enableHighAccuracy: true, maximumAge: 10000, timeout: 30000 });
+      setLocButton(true);
+    } catch {
+      locWatch = null;
+      toast(t('This page is not allowed to use your location here. Open the map in its own tab or allow location in the browser.'));
+    }
+  }
+
+  function locationIcon() {
+    const svg = (tag, attrs) => {
+      const e = document.createElementNS('http://www.w3.org/2000/svg', tag);
+      for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v);
+      return e;
+    };
+    const root = svg('svg', { viewBox: '0 0 24 24', width: '20', height: '20', 'aria-hidden': 'true', focusable: 'false' });
+    root.append(
+      svg('circle', { cx: '12', cy: '12', r: '5', fill: 'none', stroke: 'currentColor', 'stroke-width': '2' }),
+      svg('path', { d: 'M12 2v4M12 18v4M2 12h4M18 12h4', fill: 'none', stroke: 'currentColor', 'stroke-width': '2', 'stroke-linecap': 'round' }));
+    return root;
+  }
+
+  const LocateControl = L.Control.extend({
+    onAdd: () => {
+      const bar = L.DomUtil.create('div', 'leaflet-bar leaflet-control-locate');
+      locButton = L.DomUtil.create('a', 'locate-button', bar);
+      locButton.href = '#';
+      locButton.append(locationIcon());
+      locButton.setAttribute('role', 'button');
+      locButton.setAttribute('aria-pressed', 'false');
+      setLocButton(false);
+      L.DomEvent.on(locButton, 'click', L.DomEvent.stop).on(locButton, 'click', toggleLocation);
+      return bar;
+    },
+  });
+  new LocateControl({ position: 'topleft' }).addTo(map);
+  window.addEventListener('pagehide', stopLocation);
+
+  // Leaflet's alt text does not reach divIcon markers; name the element it creates.
+  // setIcon replaces that element, so the name is put back after each replacement.
+  function nameMarker(marker, label) {
+    const apply = () => {
+      const element = marker.getElement();
+      if (!element) return;
+      element.setAttribute('role', 'button');
+      element.setAttribute('aria-label', label());
+    };
+    marker.on('add', apply);
+    const setIcon = marker.setIcon;
+    marker.setIcon = function (icon) {
+      const result = setIcon.call(this, icon);
+      apply();
+      return result;
+    };
+    return apply;
+  }
 
   // ----------------------------------------------------------------- churches
   let selectedChurch = null;
@@ -708,10 +1193,11 @@ const COMPACT_LABEL_ZOOM = 13;
   }
 
   function addChurchMarker(c) {
-    const m = L.marker([c.lat, c.lon], { icon: churchIcon(c), alt: td(c.name), riseOnHover: true });
+    const m = L.marker([c.lat, c.lon], { icon: churchIcon(c), alt: churchName(c), riseOnHover: true });
+    m.refreshLabel = nameMarker(m, () => t('Church {name}, category {category}', { name: churchName(c), category: CHURCH_STYLES[categoryOf(c)].label }));
     m.bindTooltip(() => {
       const s = CHURCH_STYLES[categoryOf(c)];
-      return h('div', {}, h('b', {}, td(c.name)), h('br'), `${s.emoji} ${s.label}`, h('br'),
+      return h('div', {}, h('b', {}, churchName(c)), h('br'), `${s.emoji} ${s.label}`, h('br'),
         t('Elevation {elevation}', { elevation: fmtElev(c.elevation_m) }), h('br'), t('{distance} from PY02', { distance: fmtDist(c.distance_py02_m) }));
     }, { className: 'tip', direction: 'top', offset: [0, -16] });
     m.on('click', () => { if (mode) mapAction(m.getLatLng()); else openChurch(c.id); });
@@ -719,10 +1205,8 @@ const COMPACT_LABEL_ZOOM = 13;
   }
   churches.forEach(addChurchMarker);
 
-  /** Replace the user's own churches and rebuild what depends on the full list. */
-  function setCustomChurches(list) {
-    // Close first: deselecting still needs the church being removed or replaced.
-    if (selectedChurch && churchById.get(selectedChurch).custom) closePopup();
+  /** Rebuild what depends on the full church list, without touching the popup. */
+  function rebuildChurches(list) {
     customChurches = list;
     churches = [...DATA.churches, ...list];
     churchById = new Map(churches.map(c => [c.id, c]));
@@ -730,6 +1214,13 @@ const COMPACT_LABEL_ZOOM = 13;
     churchMarkers.clear();
     churches.forEach(addChurchMarker);
     renderUnlocated();
+  }
+
+  /** Replace the user's own churches and rebuild what depends on the full list. */
+  function setCustomChurches(list) {
+    // Close first: deselecting still needs the church being removed or replaced.
+    if (selectedChurch && churchById.get(selectedChurch).custom) closePopup();
+    rebuildChurches(list);
   }
 
   function churchMatches(c) {
@@ -740,12 +1231,12 @@ const COMPACT_LABEL_ZOOM = 13;
     if (filters.emax != null && !(c.elevation_m != null && c.elevation_m <= filters.emax)) return false;
     const strip = value => value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
     const q = strip(filters.search.trim());
-    if (q && !strip([td(c.name), td(c.denomination), td(c.address), c.notes, CHURCH_STYLES[categoryOf(c)].label].filter(Boolean).join(' ')).includes(q)) return false;
+    if (q && !strip([churchName(c), td(c.denomination), td(c.address), c.notes, CHURCH_STYLES[categoryOf(c)].label].filter(Boolean).join(' ')).includes(q)) return false;
     if (filters.hideElim && marks.some(m => m.status === 'eliminated' && m.kind !== 'pin' && inPolygon(c.lat, c.lon, m.points))) return false;
     return true;
   }
 
-  const byName = (a, b) => a.unnamed - b.unnamed || a.name.localeCompare(b.name, 'es');
+  const byName = (a, b) => a.unnamed - b.unnamed || churchName(a).localeCompare(churchName(b), I18N.locale);
   const byElev = dir => (a, b) => (a.elevation_m == null) - (b.elevation_m == null) || dir * (a.elevation_m - b.elevation_m);
   const SORTS = {
     distance: (a, b) => a.distance_py02_m - b.distance_py02_m,
@@ -777,7 +1268,7 @@ const COMPACT_LABEL_ZOOM = 13;
         class: `church-row${c.id === selectedChurch ? ' selected' : ''}`, 'data-church': c.id,
         onclick: () => openChurch(c.id, true),
       }, badge(cat),
-      h('span', {}, h('span', { class: `name${c.unnamed ? ' unnamed' : ''}` }, td(c.name)),
+      h('span', {}, h('span', { class: `name${c.unnamed ? ' unnamed' : ''}` }, churchName(c)),
         h('small', {}, churchLine(c))),
       h('span', { class: 'figures' }, h('b', {}, fmtDist(c.distance_py02_m)), h('small', {}, fmtElev(c.elevation_m)))));
     }));
@@ -803,7 +1294,16 @@ const COMPACT_LABEL_ZOOM = 13;
     renderKpis();
   }
 
-  function setCategory(k, on) { filters.cats[k] = on; save(); renderChurches(); }
+  function setCategory(k, on, fromLayers = false) {
+    filters.cats[k] = on;
+    if (on && fromLayers && !ui.churches) {
+      ui.churches = true;
+      $('ov-churches').checked = true;
+      applyLayers();
+    }
+    save();
+    renderChurches();
+  }
 
   function drawConnector(c) {
     connectorLayer.clearLayers();
@@ -906,7 +1406,7 @@ const COMPACT_LABEL_ZOOM = 13;
     setCustomChurches(customChurches.filter(x => x !== c));
     saveNow();
     refreshMarks();
-    toast(t('Deleted {name}.', { name: td(c.name) }), t('Undo'), undoDelete);
+    toast(t('Deleted {name}.', { name: churchName(c) }), t('Undo'), undoDelete);
   }
 
   /** Text field of a church the user added; saves as they type. */
@@ -918,10 +1418,11 @@ const COMPACT_LABEL_ZOOM = 13;
       const row = document.querySelector(`.church-row[data-church="${CSS.escape(c.id)}"]`);
       if (row) {
         const name = row.querySelector('.name');
-        name.textContent = td(c.name);
+        name.textContent = churchName(c);
         name.classList.toggle('unnamed', c.unnamed);
         row.querySelector('small').textContent = churchLine(c);
       }
+      if (field === 'name') churchMarkers.get(c.id)?.refreshLabel?.();
       save();
     });
     return el;
@@ -944,9 +1445,9 @@ const COMPACT_LABEL_ZOOM = 13;
     return h('div', { class: 'popup' },
       c.custom
         ? churchField(c, 'name', h('input', { type: 'text', class: 'title-input', maxLength: 200, placeholder: t('Church name'), 'aria-label': t('Church name') }))
-        : h('h3', {}, td(c.name)),
+        : h('h3', {}, churchName(c)),
       h('div', { class: 'cat' }, badge(cat), h('span', {}, h('b', {}, s.label),
-        h('small', {}, overridden ? t('your override (was {reason})', { reason: td(c.category_reason) }) : td(c.category_reason)))),
+        h('small', {}, overridden ? t('your override (was {reason})', { reason: categoryReason(c.category_reason) }) : categoryReason(c.category_reason)))),
       h('dl', { class: 'facts' },
         h('dt', {}, t('Elevation')), h('dd', { 'data-elev': '' }, churchElevation(c)),
         fact(t('Straight line to PY02'), t('{meters} m ({kilometers} km)', { meters: nf(c.distance_py02_m), kilometers: nf(c.distance_py02_km, 2) })),
@@ -984,6 +1485,38 @@ const COMPACT_LABEL_ZOOM = 13;
     ? t('{kind} (placed by you)', { kind: PLACE_STYLES[p.category].one })
     : PLACE_STYLES[p.category].one);
 
+  /** Width along the street and depth of a plot for sale, as its size text gives them. */
+  function saleDims(p) {
+    const num = s => +s.replace(',', '.'), text = String(p.size ?? '');
+    const many = text.match(/(\d+)\s+(?:lots?|lotes?)\s+(?:of|de)\s*(\d+(?:[.,]\d+)?)\s*[×x]\s*(\d+(?:[.,]\d+)?)/i);
+    if (many) {
+      const a = num(many[2]), b = num(many[3]), front = Math.min(a, b) * +many[1];
+      return { width: front, depth: Math.max(a, b), estimated: false };
+    }
+    const one = text.match(/(\d+(?:[.,]\d+)?)\s*[×x]\s*(\d+(?:[.,]\d+)?)/i);
+    if (one) return { width: num(one[1]), depth: num(one[2]), estimated: false };
+    if (Number.isFinite(p.m2) && p.m2 > 0) {
+      const side = Math.sqrt(p.m2);
+      return { width: side, depth: side, estimated: true };
+    }
+    return null;
+  }
+
+  /** Track a plot for sale once, with the facts from its listing in the notes. */
+  function addPlaceToWatchlist(p) {
+    const had = (p.url && marks.find(m => m.notes.includes(p.url))) || marks.find(m => m.name === p.name);
+    if (had) return openMark(had.id);
+    const missing = t('not listed'), size = [p.size && td(p.size), p.m2 && `${nf(p.m2)} m²`].filter(Boolean).join(', ');
+    addMark('pin', [[p.lat, p.lon]], {
+      status: 'watchlist', name: p.name,
+      notes: t('Price: {price}. Size: {size}. Listing: {url}', {
+        price: p.price_gs ? fmtGs(p.price_gs) : missing,
+        size: size || missing,
+        url: p.url || missing,
+      }),
+    });
+  }
+
   function renderPlaces() {
     placeLayer.clearLayers();
     const all = PLACES.map(p => [p, locate(p)]);
@@ -991,6 +1524,7 @@ const COMPACT_LABEL_ZOOM = 13;
       if (!p || !ui.places[p.category]) continue;
       const m = L.marker([p.lat, p.lon], { alt: p.name, riseOnHover: true,
         icon: L.divIcon({ className: 'church-marker place-marker', iconSize: [30, 30], iconAnchor: [15, 15], html: h('div', {}, placeBadge(p.category)) }) });
+      nameMarker(m, () => t('Place {name}, {kind}', { name: p.name, kind: PLACE_STYLES[p.category].one }));
       m.bindTooltip(() => h('div', {}, h('b', {}, p.name), h('br'), `${PLACE_STYLES[p.category].emoji} ${PLACE_STYLES[p.category].one}`, h('br'),
         ...(plotLine(p) ? [h('b', {}, plotLine(p)), h('br')] : []),
         t('Elevation {elevation}', { elevation: fmtElev(p.elevation_m) }), h('br'), t('{distance} from PY02', { distance: fmtDist(p.distance_py02_m) })), { className: 'tip', direction: 'top', offset: [0, -16] });
@@ -1031,21 +1565,48 @@ const COMPACT_LABEL_ZOOM = 13;
     for (const row of $('place-list').querySelectorAll('.church-row')) row.classList.toggle('selected', row.dataset.place === id);
   }
 
+  const placeElevationPending = new Map(); // place id -> latest lookup
+  async function loadPlaceElevation(p) {
+    const { lat, lon } = p, lookup = {};
+    const showLine = failed => {
+      if (popup?.type === 'place' && popup.id === p.id) popup.layer.getElement()?.querySelector('[data-elev]')?.replaceChildren(placeElevation(p, failed));
+    };
+    placeElevationPending.set(p.id, lookup);
+    showLine();
+    let failed = false;
+    try {
+      const v = await fetchElevation(lat, lon);
+      const spot = placed[p.id];
+      if (!spot || spot.lat !== lat || spot.lon !== lon) return; // moved or removed meanwhile
+      spot.elevation_m = v;
+      p.elevation_m = v;
+      save();
+      renderPlaces();
+    } catch (err) {
+      failed = true;
+      if (placeElevationPending.get(p.id) === lookup) toast(td(err.message));
+    } finally {
+      if (placeElevationPending.get(p.id) === lookup) {
+        placeElevationPending.delete(p.id);
+        showLine(failed);
+      }
+    }
+  }
+  function placeElevation(p, failed) {
+    if (p.elevation_m != null) return t('{meters} m above sea level', { meters: nf(p.elevation_m, 1) });
+    if (!p.byUser) return t('Not available');
+    if (placeElevationPending.has(p.id)) return t('Checking…');
+    return h('button', { class: 'link', onclick: () => loadPlaceElevation(p) }, failed ? t('Try again') : t('Check elevation'));
+  }
+
   async function putPlace(p, { lat, lng }) {
-    const spot = placed[p.id] = { lat: +lat.toFixed(7), lon: +lng.toFixed(7), elevation_m: null };
+    placed[p.id] = { lat: +lat.toFixed(7), lon: +lng.toFixed(7), elevation_m: null };
     ui.places[p.category] = true;
     saveNow();
     renderPlaces();
     refreshMarks();
     openPlace(p.id);
-    try {
-      const v = await fetchElevation(spot.lat, spot.lon);
-      if (placed[p.id] !== spot) return; // moved or removed meanwhile
-      spot.elevation_m = v;
-      save();
-      renderPlaces();
-      if (popup?.id === p.id) { popup.layer.setContent(placePopup(locate(p))); highlightPlace(p.id); }
-    } catch (err) { toast(td(err.message)); }
+    loadPlaceElevation(locate(p));
   }
 
   function openPlace(id, fromList) {
@@ -1053,7 +1614,13 @@ const COMPACT_LABEL_ZOOM = 13;
     const p = locate(PLACES.find(x => x.id === id));
     if (fromList) {
       if (smallScreen()) setCollapsed(true);
-      map.setView([p.lat, p.lon], Math.max(map.getZoom(), 15), { animate: false });
+      const bounds = L.latLngBounds([[p.lat, p.lon], p.nearest_py02]);
+      // Same headroom as churches, so the popup does not cover the line to PY02.
+      const { x, y } = map.getSize();
+      map.fitBounds(bounds, {
+        paddingTopLeft: [Math.min(170, x * .3), Math.min(400, y * .5)],
+        paddingBottomRight: [Math.min(210, x * .3), 45], maxZoom: 16, animate: false,
+      });
     } else if (ui.tab !== 'places') setTab('places');
     openPopup('place', id, [p.lat, p.lon], placePopup(p), { offset: [0, -10] });
     drawConnector(p);
@@ -1062,6 +1629,7 @@ const COMPACT_LABEL_ZOOM = 13;
   }
   function placePopup(p) {
     const original = PLACES.find(x => x.id === p.id), why = showExclusions(excludedBy(p.lat, p.lon));
+    const near = p.category === 'lot' ? nearestChurch(p.lat, p.lon) : null, dims = p.category === 'lot' ? saleDims(p) : null;
     const fact = (k, v) => (v ? [h('dt', {}, k), h('dd', {}, v)] : []);
     return h('div', { class: 'popup' }, h('h3', {}, p.name),
       h('div', { class: 'cat' }, placeBadge(p.category), h('span', {}, h('b', {}, PLACE_STYLES[p.category].one), h('small', {}, p.byUser ? t('placed by you') : t('from your list')))),
@@ -1070,38 +1638,63 @@ const COMPACT_LABEL_ZOOM = 13;
         fact(t('Land'), p.m2 && h('b', {}, `${nf(p.m2)} m²`)),
         fact(t('Price per m²'), p.price_gs && p.m2 && fmtGs(p.price_gs / p.m2)),
         fact(t('Dimensions'), td(p.size)), fact(t('Note'), td(p.note)),
-        fact(t('Elevation'), p.elevation_m == null ? t('Not available') : t('{meters} m above sea level', { meters: nf(p.elevation_m, 1) })),
+        h('dt', {}, t('Elevation')), h('dd', { 'data-elev': '' }, placeElevation(p)),
         fact(t('Straight line to PY02'), t('{meters} m ({kilometers} km)', { meters: nf(p.distance_py02_m), kilometers: nf(p.distance_py02_km, 2) })),
-        fact(t('Excluded area'), why), fact(t('Address'), td(p.address)), fact(t('Coordinates'), fmtPos(p.lat, p.lon)), fact(t('Listing seen'), p.checked)),
+        fact(t('Nearest church'), near && nearestText(near)),
+        fact(t('Nearest evangelical church'), near?.evangelical && nearestText(near.evangelical)),
+        fact(t('Excluded area'), why), fact(t('Address'), td(p.address)), fact(t('Coordinates'), fmtPos(p.lat, p.lon)), fact(t('Listing seen'), p.checked && fmtDate(p.checked))),
       h('div', { class: 'actions' },
         p.url && extLink(p.url, t('Open listing')),
+        dims ? h('button', { onclick: () => window.CHURCH_SIZE.open(dims.width, dims.depth, dims.estimated) }, t('Test church size')) : null,
+        p.category === 'lot' ? h('button', { onclick: () => addPlaceToWatchlist(p) }, t('Add to watchlist')) : null,
         p.byUser ? [
           h('button', { onclick: () => setMode({ type: 'locate', item: original, done: at => putPlace(original, at) }) }, t('Move')),
           h('button', { class: 'danger', onclick: () => {
-            const old = placed[p.id];
+            deleted.push({ marks: [], churches: [], placed: { [p.id]: clone(placed[p.id]) } });
             closePopup();
             delete placed[p.id];
             saveNow(); renderPlaces(); refreshMarks();
-            toast(t('Took {name} off the map.', { name: p.name }), t('Undo'), () => { placed[p.id] = old; saveNow(); renderPlaces(); refreshMarks(); });
+            toast(t('Took {name} off the map.', { name: p.name }), t('Undo'), undoDelete);
           } }, t('Take off map')),
         ] : null,
         h('button', { onclick: () => copyText(fmtPos(p.lat, p.lon)) }, t('Copy coords')), extLink(gmaps(p.lat, p.lon), 'Google Maps')));
   }
 
   /** Listed churches with no coordinates; one placed by the user drops off. */
+  function unlocatedId(c) {
+    const text = String(c.name ?? ''), slug = text.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+    let hash = 0;
+    for (const ch of text) hash = (hash * 31 + ch.codePointAt(0)) >>> 0;
+    return `user/list-${slug.slice(0, 42)}-${hash.toString(36)}`;
+  }
   function renderUnlocated() {
-    const left = (DATA.unlocated ?? []).filter(c => !customChurches.some(x => x.name === c.name));
+    const left = (DATA.unlocated ?? []).filter(c => !customChurches.some(x => x.id === c.id || x.id === unlocatedId(c) || x.name === c.name));
     $('unlocated').hidden = !left.length;
     $('unlocated').querySelector('summary').textContent = t('{count} listed churches have no location', { count: left.length });
-    $('unlocated').querySelector('ul').replaceChildren(...left.map(c => h('li', {}, `${td(c.name)} (${td(c.address)}) `, lookUp(c),
-      h('button', { class: 'link', onclick: () => setMode({ type: 'locate', item: c, done: at => addChurch(at, c) }) }, t('Place')))));
+    $('unlocated').querySelector('ul').replaceChildren(...left.map(c => h('li', {}, `${c.name} (${td(c.address)}) `, lookUp(c),
+      h('button', { class: 'link', onclick: () => setMode({ type: 'locate', item: c, done: at => addChurch(at, {
+        ...c, id: typeof c.id === 'string' && c.id.startsWith('user/') ? c.id : unlocatedId(c),
+      }) }) }, t('Place')))));
   }
 
   // --------------------------------------------------------------- open land
   const landRect = m => `${m} × ${Math.round(m * LAND_RATIO)} m`;
   const openLandName = id => t('Open land {id}', { id });
+  /** Number in an open-land mark name, in either language the page has used. */
+  function openLandId(name) {
+    for (const pattern of new Set(['Open land {id}', window.ES?.['Open land {id}']].filter(Boolean))) {
+      const [before, after = ''] = pattern.split('{id}');
+      if (!name.startsWith(before) || !name.endsWith(after) || name.length < before.length + after.length + 1) continue;
+      const id = name.slice(before.length, name.length - after.length);
+      if (/^\d+$/.test(id)) return id;
+    }
+    return null;
+  }
   /** Marks made from open land carry its English name; show it in the page's language. */
-  const markName = m => m.name.replace(/^Open land (\d+)$/, (all, id) => openLandName(id));
+  const markName = m => {
+    const id = openLandId(m.name);
+    return id ? openLandName(id) : m.name;
+  };
   const fitText = fit => (fit >= 300 ? t('Fits {size} or more', { size: landRect(fit) }) : t('Fits {size}', { size: landRect(fit) }));
   const fitSize = fit => (fit >= 300 ? t('{size} or more', { size: landRect(fit) }) : landRect(fit));
   const landById = new Map(LAND.map(p => [p.id, p]));
@@ -1150,14 +1743,19 @@ const COMPACT_LABEL_ZOOM = 13;
     $('land-doubt').checked = ui.land.doubt;
     $('land-n-doubt').textContent = LAND.filter(p => p.doubt && p.fit >= ui.land.min && ui.land[p.kind]).length;
     $('ov-n-openLand').textContent = rows.length;
-    const small = LAND.filter(p => !on.has(p.id) && !p.doubt && ui.land[p.kind] && p.fit < ui.land.min).length;
-    const off = LAND.filter(p => !on.has(p.id) && !p.doubt && !ui.land[p.kind]).length;
+    const small = LAND.filter(p => !on.has(p.id) && (ui.land.doubt || !p.doubt) && ui.land[p.kind] && p.fit < ui.land.min).length;
+    const off = LAND.filter(p => !on.has(p.id) && (ui.land.doubt || !p.doubt) && !ui.land[p.kind]).length;
     $('land-count').textContent = landCountText(rows.length, nf(rows.reduce((s, p) => s + p.ha, 0)), small, off);
     $('land-list').replaceChildren(...rows.map(p => h('li', {}, h('button', { class: 'church-row', 'data-land': p.id, onclick: () => openLand(p.id, null, true) },
       h('span', { class: `swatch${LAND_KINDS[p.kind].dash ? ' dashed' : ''}`, vars: { '--c': landColor(p) } }),
       h('span', {}, h('span', { class: 'name' }, openLandName(p.id)), h('small', {}, fitText(p.fit)), p.doubt && h('small', { class: 'doubt' }, landDoubt(p))),
       h('span', { class: 'figures' }, h('b', {}, fmtHa(p.ha * 1e4)), h('small', {}, fmtDist(p.py02)))))));
-    if (!rows.length) $('land-list').append(h('li', { class: 'empty' }, LAND.length ? t('Nothing this large. Lower the minimum size.') : t('open_land.js is missing.')));
+    if (!rows.length) {
+      const noKinds = Object.keys(LAND_KINDS).every(k => !ui.land[k]);
+      $('land-list').append(h('li', { class: 'empty' }, LAND.length
+        ? noKinds ? t('Tick a title situation above.') : t('Nothing this large. Lower the minimum size.')
+        : t('open_land.js is missing.')));
+    }
     if (popup?.type === 'land') selectLand(popup.id);
   }
   function selectLand(id) {
@@ -1180,7 +1778,7 @@ const COMPACT_LABEL_ZOOM = 13;
     document.querySelector(`[data-land="${id}"]`)?.scrollIntoView({ block: 'nearest' });
   }
   function landPopup(p) {
-    const k = LAND_KINDS[p.kind], why = showExclusions(excludedBy(p.lat, p.lon));
+    const k = LAND_KINDS[p.kind], why = showExclusions(excludedBy(p.lat, p.lon)), near = nearestChurch(p.lat, p.lon);
     const fact = (label, v) => (v ? [h('dt', {}, label), h('dd', {}, v)] : []);
     return h('div', { class: 'popup' }, h('h3', {}, openLandName(p.id)),
       h('div', { class: 'cat' }, h('span', { class: `swatch${k.dash ? ' dashed' : ''}`, vars: { '--c': landColor(p) } }), h('span', {}, h('b', {}, k.label), h('small', {}, k.hint))),
@@ -1194,13 +1792,31 @@ const COMPACT_LABEL_ZOOM = 13;
         fact(t('Tree cover'), t('about {percent}%', { percent: p.trees })),
         fact(t('Elevation'), p.elevation_m == null ? t('Not available') : t('{meters} m above sea level', { meters: nf(p.elevation_m, 1) })),
         fact(t('Straight line to PY02'), fmtDist(p.py02)),
+        fact(t('Nearest church'), near && nearestText(near)),
+        fact(t('Nearest evangelical church'), near?.evangelical && nearestText(near.evangelical)),
         fact(t('Excluded area'), why), fact(t('Coordinates'), fmtPos(p.lat, p.lon))),
       h('div', { class: 'actions' },
+        h('button', { onclick: () => window.CHURCH_SIZE.open(p.fit, Math.round(p.fit * LAND_RATIO)) }, t('Test church size')),
         h('button', { onclick: () => {
-          const name = openLandName(p.id), either = [name, `Open land ${p.id}`, window.ES?.['Open land {id}']?.replace('{id}', p.id)], had = marks.find(m => either.includes(m.name));
+          const name = `Open land ${p.id}`, had = marks.find(m => openLandId(m.name) === String(p.id));
           if (had) openMark(had.id); else addMark('polygon', p.rings[0], { status: 'watchlist', name });
         } }, t('Add to watchlist')),
         h('button', { onclick: () => copyText(fmtPos(p.lat, p.lon)) }, t('Copy coords')), extLink(gmaps(p.lat, p.lon), 'Google Maps')));
+  }
+
+  /** Draw the open popup again after data or exclusions change under it. */
+  function refreshOpenPopup() {
+    if (!popup) return;
+    if (popup.type === 'church') {
+      const c = churchById.get(popup.id);
+      if (c) popup.layer.setContent(churchPopup(c)); else closePopup();
+    } else if (popup.type === 'place') {
+      const original = PLACES.find(x => x.id === popup.id), p = original && locate(original);
+      if (p) popup.layer.setContent(placePopup(p)); else closePopup();
+    } else if (popup.type === 'land') {
+      const p = landById.get(popup.id);
+      if (p) popup.layer.setContent(landPopup(p)); else closePopup();
+    }
   }
 
   function buildLand() {
@@ -1214,7 +1830,7 @@ const COMPACT_LABEL_ZOOM = 13;
     if (!own(LAND_SORTS, ui.land.sort)) ui.land.sort = 'size';
     $('land-sort').value = ui.land.sort;
     $('land-sort').addEventListener('change', e => { ui.land.sort = e.target.value; change(); });
-    $('land-note').textContent = LAND.length ? t('Worked out on {date} from satellite images, mapped buildings and the public cadastre map, then checked by eye. It does not mean the land is for sale. Visit, and confirm title and boundaries before any offer.', { date: window.OPEN_LAND.made }) : '';
+    $('land-note').textContent = LAND.length ? t('Worked out on {date} from satellite images, mapped buildings and the public cadastre map, then checked by eye. It does not mean the land is for sale. Visit, and confirm title and boundaries before any offer.', { date: fmtDate(window.OPEN_LAND.made) }) : '';
     renderLand();
   }
 
@@ -1241,11 +1857,217 @@ const COMPACT_LABEL_ZOOM = 13;
   }
   function measure(kind, points) {
     const g = kind === 'pin' ? { area: 0, centroid: points[0] } : areaAndCentroid(points);
-    return { ...g, center_m: nearestRoad(...g.centroid).meters, edge_m: kind === 'pin' ? null : edgeToRoad(points) };
+    let centerM, edgeM, edgeDone = false;
+    return {
+      ...g,
+      get center_m() {
+        centerM ??= nearestRoad(...g.centroid).meters;
+        return centerM;
+      },
+      get edge_m() {
+        if (kind === 'pin') return null;
+        if (!edgeDone) { edgeM = edgeToRoad(points); edgeDone = true; }
+        return edgeM;
+      },
+    };
   }
   function churchesInside(m) {
     const inside = churches.filter(c => inPolygon(c.lat, c.lon, m.points));
     return { total: inside.length, ...Object.fromEntries(CATS.map(k => [k, inside.filter(c => categoryOf(c) === k).length])) };
+  }
+
+  /** Width and depth offered to the church-size simulator for this mark. */
+  function churchSizeForMark(m) {
+    const g = metrics(m);
+    if (!g.churchSize) {
+      if (m.kind === 'rectangle') {
+        const [width, depth] = rectDims(m.points);
+        g.churchSize = { width, depth, estimated: false };
+      } else if (m.kind === 'polygon') {
+        const fit = largestRectInPolygon(m.points);
+        const side = Math.sqrt(g.area);
+        g.churchSize = fit ?? { width: side, depth: side, estimated: true };
+        g.churchSize.estimated = true;
+      }
+    }
+    return g.churchSize;
+  }
+
+  // Marks are searched locally; only the sort, folding and comparison choices are kept.
+  let markSearch = '';
+  const plainText = value => String(value ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  const markMatches = m => {
+    const q = plainText(markSearch.trim());
+    return !q || plainText([markName(m), m.name, m.notes].join(' ')).includes(q);
+  };
+  // Sorting asks for the same distance many times, so one render shares the answers.
+  let churchDistCache = new Map();
+  const nearestMeters = m => {
+    if (!churchDistCache.has(m.id)) churchDistCache.set(m.id, nearestChurch(...metrics(m).centroid)?.meters ?? Infinity);
+    return churchDistCache.get(m.id);
+  };
+  const MARK_SORTS = {
+    newest: (a, b) => b.created.localeCompare(a.created) || a.id.localeCompare(b.id),
+    largest: (a, b) => metrics(b).area - metrics(a).area || MARK_SORTS.newest(a, b),
+    'nearest-py02': (a, b) => metrics(a).center_m - metrics(b).center_m || MARK_SORTS.newest(a, b),
+    'far-church': (a, b) => nearestMeters(b) - nearestMeters(a) || MARK_SORTS.newest(a, b),
+    name: (a, b) => (markName(a) || t('Untitled')).localeCompare(markName(b) || t('Untitled'), I18N.locale) || MARK_SORTS.newest(a, b),
+  };
+
+  function cleanCompare() {
+    ui.compare = ui.compare.filter((id, i) => markById(id) && ui.compare.indexOf(id) === i).slice(0, 10);
+  }
+  function updateCompareButton() {
+    cleanCompare();
+    $('compare-open').textContent = t('Compare ({count})', { count: ui.compare.length });
+    $('compare-open').disabled = ui.compare.length < 2;
+  }
+  function setCompare(id, on, input) {
+    cleanCompare();
+    const at = ui.compare.indexOf(id);
+    if (on && at < 0) {
+      if (ui.compare.length >= 10) {
+        if (input) input.checked = false;
+        return toast(t('You can compare up to 10 plots.'));
+      }
+      ui.compare.push(id);
+    } else if (!on && at >= 0) ui.compare.splice(at, 1);
+    save();
+    for (const box of document.querySelectorAll(`[data-compare="${CSS.escape(id)}"]`)) box.checked = ui.compare.includes(id);
+    updateCompareButton();
+    if ($('compare').open) renderCompare();
+  }
+
+  /** People in the largest simulated church, worked out once per shape. */
+  function churchPeople(m) {
+    if (m.kind === 'pin') return null;
+    const g = metrics(m);
+    if (!('churchPeople' in g)) {
+      const dims = churchSizeForMark(m), clamp = v => Math.min(1000, Math.max(5, v));
+      const plan = window.CHURCH_SIZE.largest({ width: clamp(dims.width), depth: clamp(dims.depth), perCar: 3, free: 10 });
+      g.churchPeople = plan?.people ?? null;
+    }
+    return g.churchPeople;
+  }
+
+  function compareRow(m) {
+    const g = metrics(m), near = nearestChurch(...g.centroid), ex = excluded(m);
+    return {
+      m, name: markName(m) || t('Untitled'), status: MARK_STATUSES[m.status].label, area: g.area, people: churchPeople(m),
+      py02: g.center_m, church: near, churchMeters: near?.meters ?? Infinity, excluded: ex.share, elevation: m.elevation_m, notes: m.notes,
+    };
+  }
+  let compareSort = { key: 'area', dir: -1 }, compareRowsShown = [];
+  const compareColumns = () => [
+    ['name', t('Name')], ['status', t('Status')], ['area', t('Area')], ['people', t('Largest church (people)')],
+    ['py02', t('Distance to PY02')], ['church', t('Nearest church')], ['excluded', t('Excluded %')],
+    ['elevation', t('Elevation')], ['notes', t('Notes')],
+  ];
+  function compareCell(row, key) {
+    if (key === 'name') return row.name;
+    if (key === 'status') return row.status;
+    if (key === 'area') return row.m.kind === 'pin' ? t('Pin') : fmtHa(row.area);
+    if (key === 'people') return row.people == null ? t('n/a') : nf(row.people);
+    if (key === 'py02') return fmtDist(row.py02);
+    if (key === 'church') return row.church ? nearestText(row.church) : t('n/a');
+    if (key === 'excluded') return row.excluded > 0 && row.excluded < 1 ? t('Under 1%') : `${nf(Math.round(row.excluded))}%`;
+    if (key === 'elevation') return fmtElev(row.elevation);
+    return row.notes;
+  }
+  function compareValue(row, key) {
+    if (key === 'people') return row.people ?? -Infinity;
+    if (key === 'church') return row.churchMeters;
+    if (key === 'elevation') return row.elevation ?? -Infinity;
+    return row[key];
+  }
+  /** Biggest first where more is better. */
+  const compareStart = key => (['area', 'people'].includes(key) ? -1 : 1);
+  function renderCompare() {
+    cleanCompare();
+    const cols = compareColumns();
+    const rows = ui.compare.map(markById).filter(Boolean).map(compareRow);
+    const { key, dir } = compareSort;
+    $('compare-sort').value = key;
+    rows.sort((a, b) => {
+      const x = compareValue(a, key), y = compareValue(b, key);
+      const order = typeof x === 'string' ? x.localeCompare(y, I18N.locale) : x - y;
+      return (dir * order) || MARK_SORTS.newest(a.m, b.m);
+    });
+    compareRowsShown = rows;
+    const bestArea = Math.max(...rows.map(r => r.area)), bestPeople = Math.max(...rows.map(r => r.people ?? -1)), bestPy02 = Math.min(...rows.map(r => r.py02));
+    const cell = (row, col) => {
+      const text = compareCell(row, col);
+      if (col === 'name') return h('button', { class: 'link', onclick: () => { $('compare').close(); zoomTo(row.m); openMark(row.m.id); } }, text);
+      const best = col === 'area' && row.m.kind !== 'pin' && row.area === bestArea || col === 'people' && row.people != null && row.people === bestPeople || col === 'py02' && row.py02 === bestPy02;
+      return best ? h('b', {}, text) : text;
+    };
+    $('compare-copy').disabled = !rows.length;
+    const head = h('thead', {}, h('tr', {}, cols.map(([col, label]) => h('th', { scope: 'col' }, h('button', {
+      onclick: () => {
+        compareSort = compareSort.key === col ? { key: col, dir: -compareSort.dir } : { key: col, dir: compareStart(col) };
+        renderCompare();
+      },
+    }, label, compareSort.key === col ? h('span', { class: 'sort-arrow' }, compareSort.dir < 0 ? '▼' : '▲') : null)))));
+    const body = h('tbody', {}, rows.map(row => h('tr', {}, cols.map(([col, label]) => h('td', { 'data-label': label }, cell(row, col))))));
+    $('compare-body').replaceChildren(rows.length
+      ? h('table', { class: 'compare-table' }, head, body)
+      : h('p', { class: 'empty' }, t('Choose up to 10 plots with the Compare checkbox.')));
+  }
+  function copyCompare() {
+    const cols = compareColumns(), clean = value => String(value ?? '').replace(/[\t\n\r]+/g, ' ').trim();
+    const lines = [cols.map(([, label]) => clean(label)).join('\t')];
+    for (const row of compareRowsShown) lines.push(cols.map(([key]) => clean(compareCell(row, key))).join('\t'));
+    copyText(lines.join('\n'), t('the comparison table'));
+  }
+
+  // Exclusion shares cost real work, so collapsed rows fill them in only as they scroll into view.
+  let exclusionObserver = null, exclusionPass = 0, exclusionQueue = [], exclusionQueued = false;
+  function markCollapsedBits(m) {
+    const notes = m.notes.trim(), bits = [];
+    if (m.elevation_m != null) bits.push(fmtElev(m.elevation_m));
+    if (metrics(m).excluded?.share) bits.push(t('Excluded'));
+    if (notes) bits.push(notes.length > 60 ? `${notes.slice(0, 60)}…` : notes);
+    return bits.join(' · ');
+  }
+  function fillExclusionBit(row) {
+    if (!row.isConnected) return;
+    const m = markById(row.dataset.mark);
+    if (!m || m.id === selectedMark) return;
+    excluded(m);
+    const small = row.querySelector('.mark-sub');
+    if (small) small.textContent = markCollapsedBits(m);
+  }
+  function pumpExclusionQueue() {
+    exclusionQueued = false;
+    const pass = exclusionPass;
+    let next;
+    do next = exclusionQueue.shift(); while (next && +next.dataset.exclusionPass !== pass);
+    if (next) fillExclusionBit(next);
+    if (exclusionQueue.some(row => +row.dataset.exclusionPass === pass)) {
+      exclusionQueued = true;
+      setTimeout(pumpExclusionQueue, 0);
+    }
+  }
+  function queueExclusion(row) {
+    exclusionQueue.push(row);
+    if (!exclusionQueued) {
+      exclusionQueued = true;
+      setTimeout(pumpExclusionQueue, 0);
+    }
+  }
+  function watchExclusion(row) {
+    row.dataset.exclusionPass = exclusionPass;
+    if ('IntersectionObserver' in window) {
+      exclusionObserver ??= new IntersectionObserver(entries => {
+        for (const entry of entries) if (entry.isIntersecting) {
+          exclusionObserver.unobserve(entry.target);
+          queueExclusion(entry.target);
+        }
+      });
+      exclusionObserver.observe(row);
+      return;
+    }
+    queueExclusion(row);
   }
 
   function markStyle(m) {
@@ -1266,8 +2088,10 @@ const COMPACT_LABEL_ZOOM = 13;
 
   function makeLayer(m) {
     let layer;
-    if (m.kind === 'pin') layer = L.marker(m.points[0], { icon: pinIcon(m), alt: m.name });
-    else {
+    if (m.kind === 'pin') {
+      layer = L.marker(m.points[0], { icon: pinIcon(m), alt: m.name });
+      layer.refreshLabel = nameMarker(layer, () => t('Mark {name}, status {status}', { name: markName(m) || t('Untitled'), status: MARK_STATUSES[m.status].label }));
+    } else {
       const opts = { pane: 'marks', editing: {}, ...markStyle(m) };
       layer = m.kind === 'rectangle' ? L.rectangle(L.latLngBounds(m.points), opts) : L.polygon(m.points, opts);
     }
@@ -1323,38 +2147,80 @@ const COMPACT_LABEL_ZOOM = 13;
         $('mark-summary').rows[STATUSES.indexOf(s)].querySelector('input').focus();
       } })))));
 
-    $('mark-list').replaceChildren(...STATUSES.filter(s => marks.some(m => m.status === s)).map(s => h('div', {},
-      h('h2', { class: 'group-title' }, dot(s), MARK_STATUSES[s].label, ' ', h('span', {}, ui.show[s] ? '' : t('(hidden on map)'))),
-      marks.filter(m => m.status === s).map(m => {
-        const g = metrics(m), on = m.id === selectedMark;
-        return h('div', { class: `mark${on ? ' selected' : ''}${ui.show[s] ? '' : ' off'}`, 'data-mark': m.id, vars: { '--c': MARK_STATUSES[s].color } },
-          h('button', { class: 'mark-head', 'aria-expanded': String(on), onclick: () => {
-            if (on) { selectedMark = null; closePopup(); refreshMarks(); } else openMark(m.id, true);
-          } },
-          h('span', { class: 'name', 'data-name': m.id }, markName(m) || t('Untitled')),
-          h('span', { class: 'figures' }, h('b', {}, m.kind === 'pin' ? t('Pin') : fmtHa(g.area)), h('small', {}, t('{distance} to PY02', { distance: fmtDist(g.center_m) })))),
-          on ? markEditor(m) : null);
-      }))));
+    if ($('mark-search').value !== markSearch) $('mark-search').value = markSearch;
+    $('mark-sort').value = ui.markSort;
+    updateCompareButton();
+    exclusionPass++;
+    exclusionObserver?.disconnect();
+    exclusionQueue = [];
+    churchDistCache = new Map();
+    let anyRows = false;
+    $('mark-list').replaceChildren(...STATUSES.map(s => {
+      const group = marks.filter(m => m.status === s);
+      if (!group.length) return null;
+      const rows = group.filter(markMatches).sort(MARK_SORTS[ui.markSort] ?? MARK_SORTS.newest);
+      if (!rows.length) return null;
+      anyRows = true;
+      const foldable = group.length > 15, folded = foldable && ui.markFolded[s] && !markSearch.trim();
+      const note = h('span', {}, ui.show[s] ? '' : t('(hidden on map)'));
+      return h('div', {},
+        h('h2', { class: 'group-title' }, foldable ? h('button', {
+          class: 'group-fold', 'aria-expanded': String(!folded),
+          onclick: () => { ui.markFolded[s] = !ui.markFolded[s]; save(); renderMarkPanel(); },
+        }, dot(s), MARK_STATUSES[s].label, ' ', note, h('span', { class: 'fold-arrow' }, folded ? '▸' : '▾')) : [dot(s), MARK_STATUSES[s].label, ' ', note]),
+        folded ? null : rows.map(m => {
+          const g = metrics(m), on = m.id === selectedMark;
+          const row = h('div', { class: `mark${on ? ' selected' : ''}${ui.show[s] ? '' : ' off'}`, 'data-mark': m.id, vars: { '--c': MARK_STATUSES[s].color } },
+            h('div', { class: 'mark-top' },
+              h('button', { class: 'mark-head', 'aria-expanded': String(on), onclick: () => {
+                if (on) { selectedMark = null; closePopup(); refreshMarks(); } else openMark(m.id, true);
+              } },
+              h('span', {}, h('span', { class: 'name', 'data-name': m.id }, markName(m) || t('Untitled')), h('small', { class: 'mark-sub' }, on ? '' : markCollapsedBits(m))),
+              h('span', { class: 'figures' }, h('b', {}, m.kind === 'pin' ? t('Pin') : fmtHa(g.area)), h('small', {}, t('{distance} to PY02', { distance: fmtDist(g.center_m) })))),
+              h('label', { class: 'compare-check' }, h('input', {
+                type: 'checkbox', checked: ui.compare.includes(m.id), 'data-compare': m.id,
+                'aria-label': t('Compare {name} with other plots.', { name: markName(m) || t('Untitled') }),
+                onchange: e => setCompare(m.id, e.target.checked, e.target),
+              }), h('span', { class: 'compare-word' }, t('Compare')))),
+            on ? markEditor(m) : null);
+          if (!on && !metrics(m).excluded) watchExclusion(row);
+          return row;
+        }));
+    }).filter(Boolean));
     if (!marks.length) {
       $('mark-list').append(h('p', { class: 'empty' }, t('Nothing marked yet. Pick a status in the map toolbar, then draw a polygon or rectangle over a section of land, or drop a pin on a lot.')));
+    } else if (!anyRows) {
+      $('mark-list').append(h('p', { class: 'empty' }, t('No marks match this search.')));
     }
     $('io-undo').disabled = !deleted.length;
     $('io-clear').disabled = !marks.length;
     $('io-geojson').disabled = !marks.length && !customChurches.length;
+    if ($('compare').open) renderCompare();
     renderKpis();
+  }
+
+  /** The open-land piece a mark was made from, when its English or translated name still matches. */
+  function openLandForMark(m) {
+    const id = openLandId(m.name);
+    return id ? LAND.find(p => String(p.id) === id) : null;
   }
 
   /** Name / notes / status / figures. Used in both the popup and the sidebar. */
   function markEditor(m) {
-    const g = metrics(m), pin = m.kind === 'pin';
+    const g = metrics(m), pin = m.kind === 'pin', near = nearestChurch(...g.centroid), piece = openLandForMark(m);
     const text = (field, el) => {
       el.dataset.field = `${m.id}:${field}`;
-      el.value = m[field];
+      el.value = field === 'name' ? markName(m) : m[field];
       el.addEventListener('input', () => {
         m[field] = el.value;
         // Mirror into the other copy without rebuilding the one being typed in.
         for (const other of document.querySelectorAll(`[data-field="${CSS.escape(el.dataset.field)}"]`)) if (other !== el) other.value = el.value;
-        if (field === 'name') for (const n of document.querySelectorAll(`[data-name="${CSS.escape(m.id)}"]`)) n.textContent = markName(m) || t('Untitled');
+        if (field === 'name') {
+          const label = markName(m) || t('Untitled');
+          for (const n of document.querySelectorAll(`[data-name="${CSS.escape(m.id)}"]`)) n.textContent = label;
+          document.querySelector(`[data-compare="${CSS.escape(m.id)}"]`)?.setAttribute('aria-label', t('Compare {name} with other plots.', { name: label }));
+          markLayers.get(m.id)?.refreshLabel?.();
+        }
         save();
       });
       return el;
@@ -1363,14 +2229,24 @@ const COMPACT_LABEL_ZOOM = 13;
     const fact = (k, v) => facts.push(h('dt', {}, k), h('dd', {}, v));
     if (!pin) {
       fact(t('Area'), h('span', {}, h('b', {}, fmtHa(g.area)), h('br'), t('{acres} ac, {squareMeters} m²', { acres: nf(g.area / 4046.8564224, 2), squareMeters: nf(g.area) })));
+      if (m.kind === 'rectangle') fact(t('Dimensions'), fmtDims(rectDims(m.points)));
       fact(t('Center to PY02'), fmtDist(g.center_m));
       fact(t('Nearest edge to PY02'), g.edge_m === 0 ? t('Road crosses it') : fmtDist(g.edge_m));
       const n = churchesInside(m);
       fact(t('Churches inside'), n.total ? t('{count} ({breakdown})', { count: n.total, breakdown: CATS.map(k => `${CHURCH_STYLES[k].emoji} ${n[k]}`).join('  ') }) : t('None mapped'));
-      const near = PLACES.map(locate).filter(p => p && inPolygon(p.lat, p.lon, m.points));
-      if (near.length) fact(t('Places inside'), Object.keys(PLACE_STYLES).map(k => [k, near.filter(p => p.category === k).length]).filter(([, c]) => c).map(([k, c]) => `${PLACE_STYLES[k].emoji} ${c}`).join('  '));
+      const insidePlaces = PLACES.map(locate).filter(p => p && inPolygon(p.lat, p.lon, m.points));
+      if (insidePlaces.length) fact(t('Places inside'), Object.keys(PLACE_STYLES).map(k => [k, insidePlaces.filter(p => p.category === k).length]).filter(([, c]) => c).map(([k, c]) => `${PLACE_STYLES[k].emoji} ${c}`).join('  '));
     } else {
       fact(t('Distance to PY02'), fmtDist(g.center_m));
+    }
+    if (near) {
+      fact(t('Nearest church'), nearestText(near));
+      if (near.evangelical) fact(t('Nearest evangelical church'), nearestText(near.evangelical));
+    }
+    if (piece) {
+      fact(t('Title situation'), LAND_KINDS[piece.kind].label);
+      fact(t('Largest fit'), fitSize(piece.fit));
+      fact(t('Tree cover'), t('about {percent}%', { percent: piece.trees }));
     }
     const ex = excluded(m);
     fact(t('Excluded'), ex.share ? h('span', {}, h('b', { class: 'warn' }, pin ? t('Yes') : exclusionText(ex.share)), h('br'), showExclusions(ex.why)) : t('No'));
@@ -1412,6 +2288,10 @@ const COMPACT_LABEL_ZOOM = 13;
       h('div', { class: 'actions' },
         h('button', { onclick: () => startEdit(m.id) }, pin ? t('Move pin') : t('Edit vertices')),
         h('button', { onclick: () => zoomTo(m) }, t('Zoom to')),
+        pin ? null : h('button', { onclick: () => {
+          const dims = churchSizeForMark(m);
+          window.CHURCH_SIZE.open(dims.width, dims.depth, dims.estimated);
+        } }, t('Test church size')),
         h('button', { class: 'danger', onclick: () => deleteMark(m.id) }, t('Delete')),
         extLink(gmaps(...g.centroid), 'Google Maps')));
   }
@@ -1426,6 +2306,7 @@ const COMPACT_LABEL_ZOOM = 13;
     if (mode) setMode(null);
     const m = markById(id);
     if (!m) return;
+    if (ui.markFolded[m.status]) { ui.markFolded[m.status] = false; save(); }
     closePopup();
     selectedMark = id;
     if (ui.tab !== 'marks') setTab('marks');
@@ -1444,7 +2325,7 @@ const COMPACT_LABEL_ZOOM = 13;
     const autoName = n => (kind === 'pin' ? t('Lot {number}', { number: n }) : t('Section {number}', { number: n }));
     let n = 1;
     while (marks.some(m => m.name === autoName(n))) n++;
-    const m = cleanMark({ kind, points, status, name: details.name ?? autoName(n) });
+    const m = cleanMark({ kind, points, status, name: details.name ?? autoName(n), notes: details.notes ?? '' });
     marks.push(m);
     ui.show[status] = true;
     const layer = makeLayer(m);
@@ -1458,6 +2339,7 @@ const COMPACT_LABEL_ZOOM = 13;
     deleted.push({ marks: list, churches: [] });
     const ids = new Set(list.map(m => m.id));
     marks = marks.filter(m => !ids.has(m.id));
+    ui.compare = ui.compare.filter(id => !ids.has(id));
     for (const id of ids) metricsCache.delete(id);
     if (ids.has(selectedMark)) selectedMark = null;
     closePopup();
@@ -1474,20 +2356,85 @@ const COMPACT_LABEL_ZOOM = 13;
   function undoDelete() {
     const entry = deleted.pop();
     if (!entry) return;
+    if (entry.replace) {
+      const prev = clone(entry.prev);
+      marks = prev.marks;
+      overrides = prev.overrides;
+      placed = prev.placed;
+      exclusions = prev.exclusions;
+      setCustomChurches(prev.churches);
+      metricsCache.clear();
+      saveNow();
+      drawExclusions();
+      syncExclusions();
+      renderPlaces();
+      drawMarks();
+      refreshMarks();
+      toast(t('Your data from before the import is back.'));
+      return;
+    }
     const list = [...entry.marks, ...entry.churches];
     const present = new Set(marks.map(m => m.id));
     marks.push(...entry.marks.filter(m => !present.has(m.id)));
     if (entry.churches.length) setCustomChurches([...customChurches, ...entry.churches.filter(c => !churchById.has(c.id))]);
+    const spots = Object.entries(entry.placed ?? {});
+    for (const [id, spot] of spots) placed[id] = clone(spot);
     saveNow();
     drawMarks();
+    if (spots.length) renderPlaces();
     refreshMarks();
-    toast(list.length === 1
-      ? t('Restored {name}.', { name: list[0].name || t('mark') })
-      : t('Restored {count} items.', { count: list.length }));
+    const total = list.length + spots.length;
+    const firstPlace = spots.length ? PLACES.find(p => p.id === spots[0][0]) : null;
+    const firstName = list.length ? (list[0].kind ? markName(list[0]) : churchName(list[0])) : firstPlace?.name;
+    toast(total === 1
+      ? t('Restored {name}.', { name: firstName || t('mark') })
+      : t('Restored {count} items.', { count: total }));
   }
 
   // -------------------------------------------- modes: draw, pin, elevation, edit
   let mode = null; // { type, handler?, mark?, layer? }
+
+  function busy() {
+    return !!mode || $('dialog').open || !!document.activeElement?.closest('.editor input, .editor textarea, .popup input, .popup textarea, .popup select');
+  }
+
+  let pendingExternalRender = false;
+  function renderExternal() {
+    if (busy()) { pendingExternalRender = true; return; }
+    pendingExternalRender = false;
+    for (const c of churches) churchMarkers.get(c.id).setIcon(churchIcon(c));
+    drawExclusions();
+    syncExclusions();
+    renderPlaces();
+    drawMarks();
+    refreshMarks();
+    refreshOpenPopup();
+  }
+  function flushExternalRender() {
+    if (busy()) return;
+    if (deferredExternal.size) {
+      let text = null;
+      try { text = localStorage.getItem(STORAGE_KEY); } catch { /* storage blocked */ }
+      if (text != null) takeInStored(text);
+      return;
+    }
+    if (pendingExternalRender) renderExternal();
+  }
+  document.addEventListener('focusout', () => setTimeout(flushExternalRender));
+  $('dialog').addEventListener('close', () => setTimeout(flushExternalRender));
+
+  /** Whether another tab changed something the user is looking at or editing. */
+  function relevantExternalChange(keys) {
+    const open = popup ? [
+      popup.type === 'place' ? `place:${popup.id}` : popup.type === 'mark' ? `mark:${popup.id}` : popup.type === 'church' ? `church:${popup.id}` : null,
+      popup.type === 'church' ? `category:${popup.id}` : null,
+    ] : [];
+    const editing = mode?.type === 'edit'
+      ? [mode.mark && `mark:${mode.mark.id}`, mode.church && `church:${mode.church.id}`]
+      : [selectedMark && `mark:${selectedMark}`];
+    return keys.some(key => open.includes(key) || editing.includes(key)
+      || (popup && ['church', 'place', 'land'].includes(popup.type) && key.startsWith('allow:')));
+  }
 
   function setMode(next) {
     const old = mode;
@@ -1495,7 +2442,7 @@ const COMPACT_LABEL_ZOOM = 13;
     if (old?.handler) old.handler.disable();
     if (old?.type === 'edit') stopEdit(old);
     mode = next;
-    if (next && !next.keepPopup) closePopup();
+    if (next) closePopup();
     document.body.classList.toggle('crosshair', ['pin', 'elevation', 'church', 'locate'].includes(next?.type));
     for (const b of document.querySelectorAll('[data-tool]')) {
       const on = next?.type === b.dataset.tool;
@@ -1503,11 +2450,11 @@ const COMPACT_LABEL_ZOOM = 13;
       b.classList.toggle('tool-on', on);
     }
     $('modebar').hidden = !next;
-    if (!next) return;
+    if (!next) { setTimeout(flushExternalRender); return; }
     const cancel = h('button', { onclick: () => setMode(null) }, next.type === 'elevation' ? t('Done') : t('Cancel'));
     const bar = {
       polygon: [t('Click each corner of the land. Click the first corner again to finish.'), [
-        h('button', { onclick: () => mode?.handler.deleteLastVertex() }, t('Undo corner')),
+        h('button', { onclick: () => { mode?.handler.deleteLastVertex(); updateLiveDraw(); } }, t('Undo corner')),
         h('button', { class: 'primary', onclick: () => {
           if (mode?.handler._markers?.length >= 3) mode.handler.completeShape(); else toast(t('A section needs at least 3 corners.'));
         } }, t('Finish')), cancel]],
@@ -1515,7 +2462,7 @@ const COMPACT_LABEL_ZOOM = 13;
       pin: [t('Click the map to drop a pin.'), [cancel]],
       church: [t('Click where the church stands. Zoom in first for accuracy.'), [
         h('a', { href: gmapsChurches(), target: '_blank', rel: 'noopener', onclick: e => { e.currentTarget.href = gmapsChurches(); } }, t('Look on Google Maps')), cancel]],
-      locate: [t('Click where {name} is.', { name: td(next.item?.name) }), [cancel]],
+      locate: [t('Click where {name} is.', { name: next.item?.name }), [cancel]],
       elevation: [t('Click anywhere to read the elevation. Nothing is saved.'), [cancel]],
       edit: ['', [h('button', { class: 'primary', onclick: finishEdit }, t('Save changes')), cancel]],
     }[next.type];
@@ -1547,6 +2494,27 @@ const COMPACT_LABEL_ZOOM = 13;
   });
   // Esc inside Leaflet.draw disables its handler; follow it out of the mode.
   map.on(L.Draw.Event.DRAWSTOP, () => setTimeout(() => { if (mode?.handler && !mode.handler.enabled()) setMode(null); }));
+
+  /** Live measurements in the mode bar, which phones can always see. */
+  function updateLiveDraw(latlng) {
+    if (!mode?.handler) return;
+    if (mode.type === 'rectangle') {
+      const shape = mode.handler._shape;
+      if (!shape) return;
+      const pts = shape.getLatLngs()[0].map(p => [p.lat, p.lng]);
+      if (pts.length < 4) return;
+      $('mode-text').textContent = t('{dimensions} · {area}', { dimensions: fmtDims(rectDims(pts)), area: fmtHa(areaAndCentroid(pts).area) });
+      return;
+    }
+    if (mode.type !== 'polygon') return;
+    const pts = (mode.handler._markers ?? []).map(marker => marker.getLatLng()).concat(latlng ? [latlng] : []).map(p => [p.lat, p.lng]);
+    if (pts.length < 2) return;
+    const length = haversine(...pts[pts.length - 2], ...pts[pts.length - 1]);
+    $('mode-text').textContent = pts.length < 3
+      ? t('Last side {length} m', { length: fmtSide(length) })
+      : t('Last side {length} m · {area}', { length: fmtSide(length), area: fmtHa(areaAndCentroid(pts).area) });
+  }
+  map.on('draw:drawvertex', () => setTimeout(() => updateLiveDraw()));
 
   function layerPoints(layer) {
     const pts = layer instanceof L.Marker ? [layer.getLatLng()] : layer.getLatLngs()[0];
@@ -1588,7 +2556,12 @@ const COMPACT_LABEL_ZOOM = 13;
   function startEdit(id) {
     const m = markById(id);
     if (!m) return;
+    const wasHidden = !ui.show[m.status];
     ui.show[m.status] = true;
+    if (wasHidden) {
+      save();
+      renderMarkPanel();
+    }
     setMode(null);
     closePopup();
     restyleMarks();
@@ -1598,6 +2571,14 @@ const COMPACT_LABEL_ZOOM = 13;
     if (m.kind === 'pin') layer.dragging.enable(); else layer.editing.enable();
     layer.on('edit drag', updateEditText);
     setMode({ type: 'edit', mark: m, layer });
+    if (smallScreen()) showAboveBar(L.latLngBounds(m.points));
+  }
+  /** On a phone the button bar covers the bottom of the map, so move the shape clear of it. */
+  function showAboveBar(bounds) {
+    const size = map.getSize(), bottom = $('modebar').offsetHeight + 50, side = 24;
+    const a = map.latLngToContainerPoint(bounds.getNorthWest()), b = map.latLngToContainerPoint(bounds.getSouthEast());
+    if (a.x >= side && a.y >= side && b.x <= size.x - side && b.y <= size.y - bottom) return;
+    map.fitBounds(bounds, { paddingTopLeft: [side, side], paddingBottomRight: [side, bottom], maxZoom: map.getZoom(), animate: false });
   }
   function startChurchMove(c) {
     setMode(null);
@@ -1615,10 +2596,14 @@ const COMPACT_LABEL_ZOOM = 13;
       $('mode-text').textContent = t('Drag the church. {distance} to PY02', { distance: fmtDist(nearestRoad(lat, lng).meters) });
       return;
     }
-    const { mark, layer } = mode, g = measure(mark.kind, layerPoints(layer));
+    const { mark, layer } = mode, pts = layerPoints(layer), g = measure(mark.kind, pts);
     $('mode-text').textContent = mark.kind === 'pin'
       ? t('Drag the pin. {distance} to PY02', { distance: fmtDist(g.center_m) })
-      : t('Drag the handles. {area}, edge {distance} from PY02', { area: fmtHa(g.area), distance: fmtDist(g.edge_m) });
+      : mark.kind === 'rectangle'
+        ? t('Drag the handles. {dimensions} · {area}. Edge: {distance} from PY02.', { dimensions: fmtDims(rectDims(pts)), area: fmtHa(g.area), distance: fmtDist(g.edge_m) })
+        : t('Drag the handles. Last side {length} m · {area}. Edge: {distance} from PY02.', {
+          length: fmtSide(haversine(...pts[pts.length - 2], ...pts[pts.length - 1])), area: fmtHa(g.area), distance: fmtDist(g.edge_m),
+        });
   }
   function stopEdit({ mark, church, layer }) {
     layer.off('edit drag', updateEditText);
@@ -1637,6 +2622,7 @@ const COMPACT_LABEL_ZOOM = 13;
       const moved = lat !== church.lat || lng !== church.lon;
       if (moved) {
         placeChurch(church, lat, lng);
+        churchMarkers.get(church.id).setIcon(churchIcon(church));
         church.elevation_m = null; // belonged to the old position
         saveNow();
       }
@@ -1721,7 +2707,7 @@ const COMPACT_LABEL_ZOOM = 13;
     }
     const n = incoming.marks.length, k = incoming.churches.length, o = Object.keys(incoming.overrides).length;
     const choice = await ask(t('Import backup'),
-      t('{file} has {marks} marks, {churches} added churches and {corrections} category corrections. Merge adds them to what you have, and the file wins where both have the same item. Replace first removes your current {currentMarks} marks, {currentChurches} added churches and all corrections.', {
+      t('{file} has {marks} marks, {churches} added churches and {corrections} category corrections. Merge adds them to what you have, and the file wins where both have the same item. Replace first removes your current {currentMarks} marks, {currentChurches} added churches, all corrections, placed locations and exclusions.', {
         file: file.name, marks: n, churches: k, corrections: o, currentMarks: marks.length, currentChurches: customChurches.length,
       }),
       [[null, t('Cancel')], ['replace', t('Replace'), 'danger'], ['merge', t('Merge'), 'primary']]);
@@ -1730,7 +2716,7 @@ const COMPACT_LABEL_ZOOM = 13;
     closePopup();
     selectedMark = null;
     if (choice === 'replace') {
-      if (marks.length || customChurches.length) deleted.push({ marks, churches: customChurches });
+      deleted.push({ replace: true, prev: clone({ marks, churches: customChurches, overrides, placed, exclusions }) });
       setCustomChurches(incoming.churches);
       marks = incoming.marks;
       overrides = incoming.overrides;
@@ -1783,9 +2769,10 @@ const COMPACT_LABEL_ZOOM = 13;
     for (const b of document.querySelectorAll('[data-tab]')) {
       const on = b.dataset.tab === ui.tab;
       b.setAttribute('aria-selected', String(on));
+      b.tabIndex = on ? 0 : -1;
       $(`panel-${b.dataset.tab}`).hidden = !on;
     }
-    save();
+    if (!initializing) save();
   }
 
   function setCollapsed(on) {
@@ -1796,7 +2783,7 @@ const COMPACT_LABEL_ZOOM = 13;
     $('collapse').setAttribute('aria-expanded', String(!on));
     $('collapse').setAttribute('aria-label', $('collapse').title);
     map.invalidateSize({ animate: false });
-    save();
+    if (!initializing) save();
   }
 
   function exclusionsChanged() {
@@ -1805,7 +2792,7 @@ const COMPACT_LABEL_ZOOM = 13;
     drawExclusions();
     syncExclusions();
     refreshMarks();
-    if (popup?.type === 'church') popup.layer.setContent(churchPopup(churchById.get(popup.id)));
+    refreshOpenPopup();
   }
   function syncExclusions() {
     for (const input of document.querySelectorAll('[data-ex]')) {
@@ -1843,7 +2830,7 @@ const COMPACT_LABEL_ZOOM = 13;
     const missing = window.LOTEAMIENTOS_UNLOCATED ?? [];
     $('ot-missing').hidden = !missing.length;
     $('ex-missing').append(...missing.map(d => h('li', {}, h('span', { class: 'grow' }, td(d.name)), siteLink(d.url, 'Site', d.name))));
-    $('mt-note').textContent = MITIERRA.length ? t('Lot outlines copied from Mi Tierra\'s public map on {date}.', { date: window.MITIERRA.copied }) : t('mitierra.js is missing, so no lots are excluded.');
+    $('mt-note').textContent = MITIERRA.length ? t('Lot outlines copied from Mi Tierra\'s public map on {date}.', { date: fmtDate(window.MITIERRA.copied) }) : t('mitierra.js is missing, so no lots are excluded.');
     if (MITIERRA.length) $('mt-note').append(' ', extLink('https://lotes.mitierra.com.py/mapa', t('Open their map ↗')));
     syncExclusions();
   }
@@ -1865,7 +2852,7 @@ const COMPACT_LABEL_ZOOM = 13;
   }
 
   function init() {
-    const meta = DATA.meta, firstVisit = !view;
+    const meta = DATA.meta;
     $('subtitle').textContent = 'Dr. J. E. Estigarribia, Caaguazú, Paraguay';
 
     // Layer panel
@@ -1884,14 +2871,18 @@ const COMPACT_LABEL_ZOOM = 13;
         { disabled: !meta.has_boundary, title: meta.has_boundary ? null : t('OpenStreetMap has no polygon for this district') }),
       overlay('churches', t('Show churches')),
       ...CATS.map(k => h('label', { class: 'sub' },
-        h('input', { type: 'checkbox', id: `ov-${k}`, onchange: e => setCategory(k, e.target.checked) }),
+        h('input', { type: 'checkbox', id: `ov-${k}`, onchange: e => setCategory(k, e.target.checked, true) }),
         `${CHURCH_STYLES[k].emoji} ${CHURCH_STYLES[k].label}`, h('span', { class: 'n', id: `ov-n-${k}` }))),
       ...Object.entries(PLACE_STYLES).map(([k, s]) => h('label', {},
         h('input', { type: 'checkbox', id: `pl-${k}`, onchange: e => setPlaces(k, e.target.checked) }),
         `${s.emoji} ${s.label}`, h('span', { class: 'n', id: `pl-n-${k}` }))),
       overlay('pills', t('Compact labels'), { title: t('Elevation and distance under each church, from zoom {zoom}', { zoom: COMPACT_LABEL_ZOOM }) }));
     $('layers').open = ui.layersOpen;
-    $('layers').addEventListener('toggle', () => { ui.layersOpen = $('layers').open; save(); });
+    $('layers').addEventListener('toggle', () => {
+      if (ui.layersOpen === $('layers').open) return; // restoring this state is not an edit
+      ui.layersOpen = $('layers').open;
+      save();
+    });
 
     // Toolbar
     $('new-status').append(...STATUSES.map(s => h('option', { value: s }, MARK_STATUSES[s].label)));
@@ -1908,7 +2899,16 @@ const COMPACT_LABEL_ZOOM = 13;
     }
 
     // Tabs, collapse
-    for (const b of document.querySelectorAll('[data-tab]')) b.addEventListener('click', () => setTab(b.dataset.tab));
+    const tabs = [...document.querySelectorAll('[data-tab]')];
+    for (const b of tabs) b.addEventListener('click', () => setTab(b.dataset.tab));
+    document.querySelector('.tabs').addEventListener('keydown', e => {
+      const at = tabs.indexOf(e.target.closest('[data-tab]'));
+      if (at < 0 || !['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) return;
+      e.preventDefault();
+      const next = e.key === 'Home' ? 0 : e.key === 'End' ? tabs.length - 1 : (at + (e.key === 'ArrowRight' ? 1 : tabs.length - 1)) % tabs.length;
+      tabs[next].focus();
+      setTab(tabs[next].dataset.tab);
+    });
     $('collapse').addEventListener('click', () => setCollapsed(!ui.collapsed));
 
     // Church filters
@@ -1925,6 +2925,15 @@ const COMPACT_LABEL_ZOOM = 13;
     // Land marks
     $('f-focus').checked = ui.focus;
     $('f-focus').addEventListener('change', e => { ui.focus = e.target.checked; save(); restyleMarks(); });
+    $('mark-search').addEventListener('input', e => { markSearch = e.target.value; renderMarkPanel(); });
+    $('mark-sort').addEventListener('change', e => { ui.markSort = e.target.value; save(); renderMarkPanel(); });
+    $('compare-open').addEventListener('click', () => { renderCompare(); $('compare').showModal(); });
+    $('compare-sort').append(...compareColumns().map(([key, label]) => h('option', { value: key }, label)));
+    $('compare-sort').addEventListener('change', e => { compareSort = { key: e.target.value, dir: compareStart(e.target.value) }; renderCompare(); });
+    $('compare-copy').addEventListener('click', copyCompare);
+    $('compare-clear').addEventListener('click', () => { ui.compare = []; save(); refreshMarks(); });
+    for (const id of ['compare-close', 'compare-done']) $(id).addEventListener('click', () => $('compare').close());
+    $('compare').addEventListener('click', e => { if (e.target === $('compare')) $('compare').close(); });
     $('io-export').addEventListener('click', exportJson);
     $('io-geojson').addEventListener('click', exportGeoJson);
     $('io-import').addEventListener('click', () => $('io-file').click());
@@ -1939,24 +2948,34 @@ const COMPACT_LABEL_ZOOM = 13;
       frame ||= requestAnimationFrame(() => {
         frame = 0;
         $('ro-pos').textContent = fmtPos(last.lat, last.lng);
-        $('ro-dist').textContent = fmtDist(nearestRoad(last.lat, last.lng).meters);
-        const why = excludedBy(last.lat, last.lng);
+        const road = nearestRoad(last.lat, last.lng).meters;
+        $('ro-dist').textContent = fmtDist(road);
+        const why = excludedBy(last.lat, last.lng, road);
         $('ro-ex').textContent = $('ro-ex').title = why.length ? t('Excluded: {reasons}', { reasons: showExclusions(why) }) : '';
+        updateLiveDraw(last);
       });
     });
+    // Touch drags are not mousemove events, but they are how rectangles are drawn on phones.
+    map.getContainer().addEventListener('touchmove', e => {
+      const touch = e.touches[0];
+      if (mode?.handler && touch) updateLiveDraw(map.mouseEventToLatLng(touch));
+    }, { passive: true });
     const road = meta.py02_elevation;
-    const creditTemplate = t('Data from {date}, refresh with {command}. ', {
-      date: new Date(meta.fetched_at).toLocaleDateString(I18N.dateLocale, { day: 'numeric', month: 'short', year: 'numeric' }),
-    });
-    const creditParts = creditTemplate.split('{command}');
+    const fetched = new Date(meta.fetched_at).toLocaleDateString(I18N.dateLocale, { day: 'numeric', month: 'short', year: 'numeric' });
+    const creditTemplate = HOSTED.phone ? null : t('Data from {date}, refresh with {command}. ', { date: fetched });
+    const creditParts = creditTemplate?.split('{command}');
+    const dataCredit = HOSTED.phone ? [t('Data from {date}. ', { date: fetched })] : [creditParts[0], h('code', {}, 'python fetch_data.py'), creditParts[1]];
     $('credit').append(
-      h('span', { class: 'long' }, road ? t('PY02 elevation {min}–{max} m. ', { min: nf(road.min), max: nf(road.max) }) : '',
-        creditParts[0], h('code', {}, 'python fetch_data.py'), creditParts[1]),
+      h('span', { class: 'long' }, road ? t('PY02 elevation {min}–{max} m. ', { min: nf(road.min), max: nf(road.max) }) : '', ...dataCredit),
       HOSTED.credit ?? t('© OpenStreetMap contributors, Open-Meteo, Esri'));
 
     $('gmaps-churches').addEventListener('click', e => { e.currentTarget.href = gmapsChurches(); });
     map.on('zoomend', applyPills);
-    map.on('moveend', () => { const c = map.getCenter(); view = { lat: c.lat, lng: c.lng, zoom: map.getZoom() }; save(); });
+    map.on('moveend', () => {
+      const c = map.getCenter();
+      view = { lat: c.lat, lng: c.lng, zoom: map.getZoom() };
+      if (!initializing) save();
+    });
 
     renderUnlocated();
     renderPlaces();
@@ -1969,8 +2988,7 @@ const COMPACT_LABEL_ZOOM = 13;
     applyLayers();
     drawMarks();
     refreshMarks();
-    // First visit: frame the whole screened area rather than just the town.
-    if (firstVisit) map.fitBounds([[S, W], [N, E]], { animate: false });
+    initializing = false;
   }
 
   init();
@@ -1991,6 +3009,6 @@ const COMPACT_LABEL_ZOOM = 13;
     apply: applyShared,
     write: writeState,
     // Do not redraw under someone who is drawing or typing.
-    busy: () => !!mode || $('dialog').open || !!document.activeElement?.closest('.editor input, .editor textarea, .popup input, .popup textarea, .popup select'),
+    busy,
   });
 })();

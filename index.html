@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Campo 9 land and church map</title>
 <meta name="robots" content="noindex">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' https://unpkg.com; style-src 'self' https://unpkg.com 'unsafe-inline'; img-src 'self' data: https://unpkg.com https://server.arcgisonline.com https://*.tile.openstreetmap.fr https://*.tile.opentopomap.org; connect-src https://api.github.com https://api.open-meteo.com; object-src 'none'; base-uri 'none'">
 <link rel="icon" href="data:,">
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
       integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="anonymous">
@@ -85,7 +86,23 @@
           <thead><tr><th>Status</th><th>Marks</th><th>Area</th><th>Show</th></tr></thead>
           <tbody id="mark-summary"></tbody>
         </table>
-        <label class="check"><input type="checkbox" id="f-focus"> Focus mode: dim eliminated land</label>
+        <div class="row">
+          <label class="mini grow">Search marks<input type="search" id="mark-search" placeholder="Name or notes"></label>
+          <label class="mini grow">Sort by
+            <select id="mark-sort">
+              <option value="newest">Newest first</option>
+              <option value="largest">Largest first</option>
+              <option value="nearest-py02">Nearest to PY02</option>
+              <option value="far-church">Farthest from a church</option>
+              <option value="name">Name</option>
+            </select>
+          </label>
+        </div>
+        <div class="row marks-actions">
+          <label class="check"><input type="checkbox" id="f-focus"> Focus mode: dim eliminated land</label>
+          <button id="compare-open" type="button"></button>
+          <span class="compare-help">Choose up to 10 plots with the Compare checkbox.</span>
+        </div>
       </div>
       <div class="list" id="mark-list"></div>
       <div class="io">
@@ -129,7 +146,7 @@
         <ul class="rules" id="ex-ot"></ul>
         <p class="note" id="ot-note"></p>
         <div id="ot-missing" hidden>
-          <h3>Not drawn, location not found</h3>
+          <h2>Not drawn, location not found</h2>
           <ul class="rules" id="ex-missing"></ul>
         </div>
       </div>
@@ -160,6 +177,8 @@
       <span id="mode-text" role="status"></span>
       <span id="mode-actions"></span>
     </div>
+
+    <div id="save-warning" class="float" role="alert" hidden></div>
     </div>
 
     <details id="layers" class="float" open>
@@ -180,12 +199,12 @@
   </footer>
 </div>
 
-<dialog id="dialog"><h2></h2><p></p><div class="dialog-actions"></div></dialog>
+<dialog id="dialog" aria-labelledby="dialog-title"><h2 id="dialog-title"></h2><p></p><div class="dialog-actions"></div></dialog>
 
 <dialog id="sim" aria-labelledby="sim-title">
   <header><h2 id="sim-title">Church size simulator</h2><button id="sim-close" aria-label="Close">✕</button></header>
   <div class="sim-body">
-    <form class="sim-in" onsubmit="return false">
+    <form class="sim-in">
       <div class="sim-pair">
         <label>Lot width along the street (m)<input type="number" id="sim-width" min="5" max="1000" step="any" inputmode="decimal"></label>
         <label>Lot depth (m)<input type="number" id="sim-depth" min="5" max="1000" step="any" inputmode="decimal"></label>
@@ -200,8 +219,20 @@
     </form>
     <div id="sim-plan"></div>
     <p id="sim-answer" role="status"></p>
+    <p id="sim-estimate" class="note" hidden></p>
     <table id="sim-table"><tbody id="sim-rows"></tbody></table>
     <p class="note">Planning estimates from common rules of thumb, one floor. They are not a design. Ask the municipality about setbacks, parking minimums and building coverage.</p>
+  </div>
+</dialog>
+
+<dialog id="compare" aria-labelledby="compare-title">
+  <header><h2 id="compare-title">Compare plots</h2><button id="compare-close" aria-label="Close">✕</button></header>
+  <label class="mini" id="compare-by">Sort by<select id="compare-sort"></select></label>
+  <div id="compare-body"></div>
+  <div class="compare-actions">
+    <button id="compare-copy" type="button">Copy table</button>
+    <button id="compare-clear" type="button">Clear</button>
+    <button id="compare-done" type="button">Close</button>
   </div>
 </dialog>
 

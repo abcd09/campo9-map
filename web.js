@@ -18,20 +18,23 @@
   const decode = b64 => new TextDecoder().decode(Uint8Array.from(atob(b64.replace(/\s/g, '')), c => c.charCodeAt(0)));
 
   // ------------------------------------------------------------ the storage
-  let on = null, sha = null, etag = null, items = {}, failed = false, timer = 0, turn = 0, saved = 0, replaced = new Set();
+  let on = null, sha = null, etag = null, items = {}, failed = false, timer = 0, turn = 0, saved = 0, rev = 0, replaced = new Set();
   // One request at a time, so an old answer cannot replace a newer one.
   let line = Promise.resolve();
   const queue = job => { const p = line.then(job); line = p.catch(() => {}); return p; };
 
   async function call(init = {}, headers = {}) {
     let r;
+    const ctl = new AbortController();
+    setTimeout(() => ctl.abort(), 15000); // also covers reading the answer
     try {
-      r = await fetch(API, { ...init, cache: 'no-store', headers: { Accept: 'application/vnd.github+json', Authorization: `Bearer ${readKey()}`, ...headers }, signal: AbortSignal.timeout(15000) });
+      r = await fetch(API, { ...init, cache: 'no-store', headers: { Accept: 'application/vnd.github+json', Authorization: `Bearer ${readKey()}`, ...headers }, signal: ctl.signal });
     } catch { throw { code: 'unavailable' }; }
     if (r.ok || r.status === 304) return r;
     if (r.status === 409 || r.status === 422) throw { code: 'conflict' };
     if (r.status === 429 || r.status >= 500 || r.headers.get('x-ratelimit-remaining') === '0' || r.headers.get('retry-after')) throw { code: 'unavailable' };
     if (r.status === 401) throw { code: 'stop', text: t('Not syncing: the access key is wrong or has expired. Connect again. Changes stay on this device.') };
+    if (r.status === 404) throw { code: 'stop', text: t('Not syncing: the sync file was not found. Check that the access key was given access to campo9-map-data. Changes stay on this device.') };
     throw { code: 'stop', text: t('Not syncing: the access key cannot save to the sync repository. Connect again. Changes stay on this device.') };
   }
 
@@ -40,12 +43,15 @@
     const r = await call({}, etag ? { 'If-None-Match': etag } : {});
     if (r.status === 304) return false;
     const file = await r.json();
+    if (file.encoding !== 'base64' || typeof file.content !== 'string' || !file.content.length) {
+      throw { code: 'stop', text: t('Not syncing: the sync file is too large or unreadable. Changes stay on this device.') };
+    }
     if (file.sha === sha) return false;
     // Right after saving, GitHub can still answer with the copy that was just replaced.
     if (replaced.has(file.sha) && Date.now() - saved < 60000) { etag = null; return false; }
     const data = JSON.parse(decode(file.content) || '{}');
     items = data?.items && typeof data.items === 'object' ? data.items : {};
-    sha = file.sha; etag = r.headers.get('etag');
+    sha = file.sha; etag = r.headers.get('etag'); rev++;
     return true;
   }
 
@@ -67,7 +73,9 @@
 
   const store = {
     batch: Infinity,
-    write: list => queue(async () => {
+    write: (list, plannedRev) => queue(async () => {
+      // A poll that finished after the plan was made makes that plan unsafe.
+      if (plannedRev !== undefined && plannedRev !== rev) throw { code: 'conflict' };
       const next = { ...items };
       for (const [id, record] of list) if (record === null) delete next[id]; else next[id] = record;
       try {
@@ -80,8 +88,9 @@
         throw e;
       }
     }),
+    revision: () => rev,
     async connect(handlers) {
-      on = handlers; turn++; sha = etag = null; items = {}; failed = false; replaced.clear();
+      on = handlers; turn++; sha = etag = null; items = {}; failed = false; rev++; replaced.clear();
       clearTimeout(timer);
       showButton();
       if (!readKey()) return on.stop(t('Changes stay in this browser.'), false);
@@ -107,7 +116,7 @@
       d.append(el('h2', {}, t('Sync settings')),
         el('p', {}, t('This device is connected. Disconnecting removes the access key from this browser. Your marks stay here and on your other devices.')),
         el('div', { className: 'dialog-actions' },
-          el('button', { type: 'button', className: 'danger', onclick: () => { localStorage.removeItem(KEY); close(); sync.connect(); } }, t('Disconnect')),
+          el('button', { type: 'button', className: 'danger', onclick: () => { try { localStorage.removeItem(KEY); } catch { /* storage blocked */ } close(); sync.connect(); } }, t('Disconnect')),
           el('button', { type: 'button', className: 'primary', onclick: close }, t('Close'))));
     } else {
       const input = el('input', { type: 'password', id: 'sync-key', autocomplete: 'off', placeholder: 'github_pat_…', spellcheck: false });

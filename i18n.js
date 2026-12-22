@@ -6,7 +6,9 @@
   const ES = window.ES ?? {};
   let saved = null;
   try { saved = localStorage.getItem(KEY); } catch { /* storage blocked */ }
+  const asked = new URLSearchParams(location.search).get('lang');
   const lang = saved === 'en' || saved === 'es' ? saved
+    : asked === 'en' || asked === 'es' ? asked
     : /^en\b/i.test(navigator.languages?.[0] ?? navigator.language ?? '') ? 'en' : 'es';
   const missing = new Set();
 
@@ -35,10 +37,18 @@
     dateLocale: lang === 'es' ? 'es-PY' : 'en-GB',
   };
   document.documentElement.lang = lang;
+  document.title = t(document.title);
   if (lang === 'es') page(document.body);
 
   const other = lang === 'es' ? 'en' : 'es';
   const link = Object.assign(document.createElement('button'), { id: 'lang', type: 'button', className: 'link', textContent: other === 'es' ? 'Español' : 'English', lang: other });
-  link.addEventListener('click', () => { try { localStorage.setItem(KEY, other); } catch { /* storage blocked */ } location.reload(); });
+  link.addEventListener('click', () => {
+    let remembered = true;
+    try { localStorage.setItem(KEY, other); } catch { remembered = false; }
+    if (remembered) return location.reload();
+    const url = new URL(location.href);
+    url.searchParams.set('lang', other);
+    location.assign(url.href); // keeps the hash, also over file://
+  });
   document.querySelector('.head').append(link);
 })();
