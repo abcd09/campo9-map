@@ -68,6 +68,10 @@
     else { set.tools(false); $('credit').before(elev); }
     update();
   };
+  // Tablets have little map beside the list, so Layers stays closed until asked for.
+  const tablet = window.matchMedia('(pointer: coarse) and (max-width: 1100px)');
+  if (tablet.matches) layers.open = false;
+  $('sidebar').addEventListener('click', () => { if (tablet.matches) layers.open = false; });
   small.addEventListener('change', fit);
   fit();
 })();

@@ -28,6 +28,8 @@
   #app { grid-template: "stage" minmax(0, 1fr) "bar" var(--bar) / minmax(0, 1fr); }
   #app.collapsed { grid-template-columns: minmax(0, 1fr); }
   #map { isolation: isolate; }
+  /* A popup needs the whole width; pinching still zooms. */
+  #map:has(.leaflet-popup) .leaflet-top.leaflet-left { display: none; }
   #collapse, .credit, .leaflet-draw-tooltip, #layers summary { display: none; }
 
   #phonebar {
