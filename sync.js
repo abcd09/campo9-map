@@ -20,7 +20,7 @@
   window.makeSync = store => {
     let app, stopped = false, remote = null, base = new Map(), edited = new Map(), stamp = new Map();
     let timer = 0, running = false, again = false, retry = 0, sentAt = new Map(), last = new Map(), skipped = new Map(), firstAnswer = 0;
-    let filled = false, owner = false;
+    let filled = false, owner = false, given = new Map(), flag = '';
     const values = items => new Map([...items].map(([k, v]) => [k, canon(v)]));
     const say = (text, warn) => {
       let el = document.getElementById('sync');
@@ -119,7 +119,11 @@
         base = s ? map(s.base) : values(api.original());
         edited = map(s?.edited); stamp = map(s?.stamp);
         const local = values(api.items());
-        for (const key of new Set([...base.keys(), ...local.keys()])) if (local.get(key) !== base.get(key)) { last.set(key, local.get(key)); if (!edited.has(key)) edited.set(key, Date.now()); }
+        if (api.given) { flag = api.given.flag; given = values(new Map(api.given.items)); }
+        for (const key of new Set([...base.keys(), ...local.keys()])) if (local.get(key) !== base.get(key)) {
+          // Added by the page itself on every device, so not an edit by the person.
+          if (!base.has(key) && (key === flag || local.get(key) === given.get(key))) { edited.delete(key); last.set(key, local.get(key)); continue; }
+          last.set(key, local.get(key)); if (!edited.has(key)) edited.set(key, Date.now()); }
         app = api;
         window.addEventListener('online', () => soon(200));
         document.addEventListener('visibilitychange', () => soon(100));
@@ -147,6 +151,11 @@
             filled ||= ready;
             // Never filled: nothing was deleted elsewhere, so send what this device has.
             if (!filled) for (const key of [...base.keys()]) if (!next.has(key)) base.delete(key);
+            // Another device already shared these: what is missing or different there was changed on purpose.
+            if (next.has(flag)) {
+              const local = values(app.items());
+              for (const [key, text] of given) if (!base.has(key) && !(edited.has(key) && local.has(key))) base.set(key, text);
+            }
             reconcile();
           },
         });

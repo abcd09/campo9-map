@@ -466,6 +466,12 @@ const COMPACT_LABEL_ZOOM = 13;
   let stored = {};
   try { stored = JSON.parse(localStorage.getItem(STORAGE_KEY)) || HOSTED.saved || {}; } catch { stored = HOSTED.saved || {}; }
   let marks = (Array.isArray(stored.marks) ? stored.marks : []).map(cleanMark).filter(Boolean);
+  // Marks that came with the page are taken in once, so deleting one later sticks.
+  const batches = Array.isArray(stored.batches) ? stored.batches.filter(b => typeof b === 'string') : [];
+  if (window.ADDED_MARKS && !batches.includes(ADDED_MARKS.id)) {
+    batches.push(ADDED_MARKS.id);
+    marks.push(...ADDED_MARKS.marks.map(cleanMark).filter(m => m && !marks.some(x => x.id === m.id)));
+  }
   let overrides = cleanOverrides(stored.overrides);
   let customChurches = (Array.isArray(stored.churches) ? stored.churches : []).map(cleanChurch).filter(Boolean);
   let churches = [...DATA.churches, ...customChurches]; // OSM plus the user's own
@@ -509,7 +515,7 @@ const COMPACT_LABEL_ZOOM = 13;
     clearTimeout(saveTimer);
     saveTimer = null;
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify({ marks, overrides, churches: customChurches, exclusions, placed, filters, ui, view, sync: HOSTED.sync?.state() }));
+      localStorage.setItem(STORAGE_KEY, JSON.stringify({ marks, batches, overrides, churches: customChurches, exclusions, placed, filters, ui, view, sync: HOSTED.sync?.state() }));
       saveFailed = false;
     } catch {
       if (!saveFailed) toast(t('This browser is not saving your marks. Use Export JSON to keep them.'));
@@ -535,6 +541,8 @@ const COMPACT_LABEL_ZOOM = 13;
     for (const [id, spot] of Object.entries(s.placed)) items.set(`place:${id}`, spot);
     // Everything is excluded unless switched off, so only that is recorded.
     for (const [group, list] of Object.entries(s.exclusions)) for (const [id, on] of Object.entries(list)) if (!on) items.set(`allow:${group}:${id}`, true);
+    // Last, so it only gets there once the marks of the batch have.
+    for (const id of s.batches ?? []) items.set(`batch:${id}`, true);
     return items;
   }
   /** Take in items from another device: [key, value], with value undefined if deleted there. */
@@ -1092,6 +1100,8 @@ const COMPACT_LABEL_ZOOM = 13;
   // --------------------------------------------------------------- open land
   const landRect = m => `${m} × ${Math.round(m * LAND_RATIO)} m`;
   const openLandName = id => t('Open land {id}', { id });
+  /** Marks made from open land carry its English name; show it in the page's language. */
+  const markName = m => m.name.replace(/^Open land (\d+)$/, (all, id) => openLandName(id));
   const fitText = fit => (fit >= 300 ? t('Fits {size} or more', { size: landRect(fit) }) : t('Fits {size}', { size: landRect(fit) }));
   const fitSize = fit => (fit >= 300 ? t('{size} or more', { size: landRect(fit) }) : landRect(fit));
   const landById = new Map(LAND.map(p => [p.id, p]));
@@ -1261,7 +1271,7 @@ const COMPACT_LABEL_ZOOM = 13;
       const opts = { pane: 'marks', editing: {}, ...markStyle(m) };
       layer = m.kind === 'rectangle' ? L.rectangle(L.latLngBounds(m.points), opts) : L.polygon(m.points, opts);
     }
-    layer.bindTooltip(() => h('div', {}, h('b', {}, m.name || t('Untitled')), h('br'),
+    layer.bindTooltip(() => h('div', {}, h('b', {}, markName(m) || t('Untitled')), h('br'),
       m.kind === 'pin' ? MARK_STATUSES[m.status].label : t('{status}, {area}', { status: MARK_STATUSES[m.status].label, area: fmtHa(metrics(m).area) })),
     { className: 'tip', sticky: m.kind !== 'pin', direction: 'top', offset: m.kind === 'pin' ? [0, -30] : [0, -6] });
     layer.on('click', e => {
@@ -1321,7 +1331,7 @@ const COMPACT_LABEL_ZOOM = 13;
           h('button', { class: 'mark-head', 'aria-expanded': String(on), onclick: () => {
             if (on) { selectedMark = null; closePopup(); refreshMarks(); } else openMark(m.id, true);
           } },
-          h('span', { class: 'name', 'data-name': m.id }, m.name || t('Untitled')),
+          h('span', { class: 'name', 'data-name': m.id }, markName(m) || t('Untitled')),
           h('span', { class: 'figures' }, h('b', {}, m.kind === 'pin' ? t('Pin') : fmtHa(g.area)), h('small', {}, t('{distance} to PY02', { distance: fmtDist(g.center_m) })))),
           on ? markEditor(m) : null);
       }))));
@@ -1344,7 +1354,7 @@ const COMPACT_LABEL_ZOOM = 13;
         m[field] = el.value;
         // Mirror into the other copy without rebuilding the one being typed in.
         for (const other of document.querySelectorAll(`[data-field="${CSS.escape(el.dataset.field)}"]`)) if (other !== el) other.value = el.value;
-        if (field === 'name') for (const n of document.querySelectorAll(`[data-name="${CSS.escape(m.id)}"]`)) n.textContent = m.name || t('Untitled');
+        if (field === 'name') for (const n of document.querySelectorAll(`[data-name="${CSS.escape(m.id)}"]`)) n.textContent = markName(m) || t('Untitled');
         save();
       });
       return el;
@@ -1459,7 +1469,7 @@ const COMPACT_LABEL_ZOOM = 13;
     const m = markById(id);
     if (!m) return;
     removeMarks([m]);
-    toast(t('Deleted {name}.', { name: m.name || t('mark') }), t('Undo'), undoDelete);
+    toast(t('Deleted {name}.', { name: markName(m) || t('mark') }), t('Undo'), undoDelete);
   }
   function undoDelete() {
     const entry = deleted.pop();
@@ -1967,7 +1977,9 @@ const COMPACT_LABEL_ZOOM = 13;
   HOSTED.ready?.(map);
   HOSTED.sync?.start({
     saved: stored.sync,
-    items: () => sharedItems({ marks, overrides, churches: customChurches, exclusions, placed }),
+    // The marks every device adds by itself, as they came.
+    given: window.ADDED_MARKS && { flag: `batch:${ADDED_MARKS.id}`, items: ADDED_MARKS.marks.map(m => [`mark:${m.id}`, cleanMark(m)]) },
+    items: () => sharedItems({ marks, overrides, churches: customChurches, exclusions, placed, batches }),
     // What the page came with. A device that has never synced starts from this.
     original: () => {
       const s = HOSTED.saved ?? {};
