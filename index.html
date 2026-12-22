@@ -1,0 +1,223 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Campo 9 land and church map</title>
+<meta name="robots" content="noindex">
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+      integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="anonymous">
+<link rel="stylesheet" href="https://unpkg.com/leaflet-draw@1.0.4/dist/leaflet.draw.css"
+      integrity="sha256-XzD3RpaHPv7lzX9qt+2n1j5cWj48O24KsgaGYpKN8x8=" crossorigin="anonymous">
+<link rel="stylesheet" href="styles.css">
+<link rel="stylesheet" href="phone.css">
+</head>
+<body>
+
+<!-- Diagonal hatch used as the fill of eliminated land -->
+<svg class="defs" aria-hidden="true" width="0" height="0">
+  <defs>
+    <pattern id="hatch-eliminated" patternUnits="userSpaceOnUse" width="12" height="12" patternTransform="rotate(45)">
+      <rect width="12" height="12" fill="#e5383b" fill-opacity=".3"/>
+      <rect width="3" height="12" fill="#ff5a5f" fill-opacity=".95"/>
+    </pattern>
+    <!-- Excluded areas: dimmed, leaning the other way so they never read as a mark -->
+    <pattern id="hatch-exclusion" patternUnits="userSpaceOnUse" width="18" height="18" patternTransform="rotate(-45)">
+      <rect width="18" height="18" fill="#1c0710" fill-opacity=".5"/>
+      <rect width="1.6" height="18" fill="#ff7d9c" fill-opacity=".5"/>
+    </pattern>
+  </defs>
+</svg>
+
+<div id="app">
+  <aside id="sidebar" aria-label="Churches and land marks">
+    <header class="head">
+      <h1>Campo 9 land map</h1>
+      <p id="subtitle"></p>
+    </header>
+
+    <dl class="kpis" id="kpis"></dl>
+
+    <div class="tabs" role="tablist">
+      <button role="tab" id="tab-churches" aria-controls="panel-churches" data-tab="churches">Churches</button>
+      <button role="tab" id="tab-marks" aria-controls="panel-marks" data-tab="marks">Marks</button>
+      <button role="tab" id="tab-land" aria-controls="panel-land" data-tab="land">Open land</button>
+      <button role="tab" id="tab-exclusions" aria-controls="panel-exclusions" data-tab="exclusions">Exclusions</button>
+      <button role="tab" id="tab-places" aria-controls="panel-places" data-tab="places">Places</button>
+    </div>
+
+    <section id="panel-churches" class="panel" role="tabpanel" aria-labelledby="tab-churches">
+      <div class="controls">
+        <input type="search" id="f-search" placeholder="Search name, denomination, address" aria-label="Search churches">
+        <div class="chips" id="f-cats" role="group" aria-label="Category"></div>
+
+        <div class="field">
+          <div class="field-head"><label for="f-dist">Max distance from PY02</label><output id="f-dist-out"></output></div>
+          <div class="chips small" id="f-presets" role="group" aria-label="Distance presets"></div>
+          <input type="range" id="f-dist" min="0.5" step="0.5">
+        </div>
+
+        <div class="row">
+          <label class="mini">Min elevation (m)<input type="number" id="f-emin" inputmode="numeric" placeholder="any"></label>
+          <label class="mini">Max elevation (m)<input type="number" id="f-emax" inputmode="numeric" placeholder="any"></label>
+          <label class="mini grow">Sort by
+            <select id="f-sort">
+              <option value="distance">Distance from PY02</option>
+              <option value="elev-desc">Highest elevation</option>
+              <option value="elev-asc">Lowest elevation</option>
+              <option value="name">Name</option>
+              <option value="category">Category</option>
+            </select>
+          </label>
+        </div>
+        <label class="check"><input type="checkbox" id="f-hide-elim"> Hide churches inside Eliminated zones</label>
+      </div>
+      <div class="list-head"><span id="church-count"></span><button class="link" id="f-reset">Reset filters</button></div>
+      <ul class="list" id="church-list"></ul>
+      <details class="unlocated" id="unlocated" hidden><summary></summary><ul></ul></details>
+      <p class="hint">Know of others? <a id="gmaps-churches" href="https://www.google.com/maps/search/iglesia/" target="_blank" rel="noopener">Search churches in this view on Google Maps</a>, then place the ones you confirm with Add church.</p>
+    </section>
+
+    <section id="panel-marks" class="panel" role="tabpanel" aria-labelledby="tab-marks" hidden>
+      <div class="controls">
+        <table class="summary">
+          <thead><tr><th>Status</th><th>Marks</th><th>Area</th><th>Show</th></tr></thead>
+          <tbody id="mark-summary"></tbody>
+        </table>
+        <label class="check"><input type="checkbox" id="f-focus"> Focus mode: dim eliminated land</label>
+      </div>
+      <div class="list" id="mark-list"></div>
+      <div class="io">
+        <button id="io-export">Export JSON</button>
+        <button id="io-import">Import JSON</button>
+        <button id="io-geojson">Export GeoJSON</button>
+        <button id="io-undo">Undo delete</button>
+        <button id="io-clear" class="danger">Clear all marks</button>
+        <input type="file" id="io-file" accept=".json,application/json" hidden>
+      </div>
+    </section>
+
+    <section id="panel-land" class="panel" role="tabpanel" aria-labelledby="tab-land" hidden>
+      <div class="controls">
+        <div class="field">
+          <div class="field-head"><label for="land-min">Must fit at least</label><output id="land-min-out" for="land-min"></output></div>
+          <input type="range" id="land-min" min="50" max="200" step="10">
+          <div class="chips small" id="land-presets" role="group" aria-label="Size presets"></div>
+        </div>
+        <fieldset class="rules" id="land-kinds"><legend>Title situation</legend></fieldset>
+        <label class="check" title="Small lots, places in use, wet ground, streets, house backs and parts of fields"><input type="checkbox" id="land-doubt"> <span>Also show doubtful pieces (<span id="land-n-doubt"></span>)</span></label>
+        <label class="mini">Sort by
+          <select id="land-sort"><option value="size">Largest first</option><option value="small">Smallest first</option><option value="distance">Distance from PY02</option></select>
+        </label>
+        <p class="note" id="land-count" aria-live="polite"></p>
+      </div>
+      <ul class="list" id="land-list"></ul>
+      <p class="note pad" id="land-note"></p>
+    </section>
+
+    <section id="panel-exclusions" class="panel" role="tabpanel" aria-labelledby="tab-exclusions" hidden>
+      <div class="controls">
+        <p class="note">Checked items are ruled out: shaded on the map and flagged on your marks. Uncheck one to allow it again.</p>
+        <fieldset class="rules" id="ex-rules"><legend>Location limits</legend></fieldset>
+      </div>
+      <div class="controls">
+        <div class="field-head"><b>Mi Tierra developments</b><span><button class="link" id="mt-all">All</button> · <button class="link" id="mt-none">None</button></span></div>
+        <ul class="rules" id="ex-mt"></ul>
+        <p class="note" id="mt-note"></p>
+        <div class="field-head"><b>Other developments</b><span><button class="link" id="ot-all">All</button> · <button class="link" id="ot-none">None</button></span></div>
+        <ul class="rules" id="ex-ot"></ul>
+        <p class="note" id="ot-note"></p>
+        <div id="ot-missing" hidden>
+          <h3>Not drawn, location not found</h3>
+          <ul class="rules" id="ex-missing"></ul>
+        </div>
+      </div>
+    </section>
+
+    <section id="panel-places" class="panel" role="tabpanel" aria-labelledby="tab-places" hidden>
+      <div class="controls"><div class="chips" id="p-cats" role="group" aria-label="Kind of place"></div></div>
+      <ul class="list" id="place-list"></ul>
+    </section>
+  </aside>
+
+  <main id="stage">
+    <div id="map" aria-label="Satellite map"></div>
+
+    <button id="collapse" aria-controls="sidebar" aria-expanded="true" title="Hide sidebar">‹</button>
+
+    <div id="topbar">
+    <div id="tools" class="float" role="toolbar" aria-label="Marking tools">
+      <button data-tool="polygon">⬠ Polygon</button>
+      <button data-tool="rectangle">▭ Rectangle</button>
+      <button data-tool="pin">📍 Pin</button>
+      <label class="as">as <select id="new-status" aria-label="Status for new marks"></select></label>
+      <button data-tool="church" class="split">⛪ Add church</button>
+      <button id="sim-open">📐 Church size</button>
+    </div>
+
+    <div id="modebar" class="float" hidden>
+      <span id="mode-text" role="status"></span>
+      <span id="mode-actions"></span>
+    </div>
+    </div>
+
+    <details id="layers" class="float" open>
+      <summary>Layers</summary>
+      <fieldset id="base-list"><legend>Base map</legend></fieldset>
+      <fieldset id="overlay-list"><legend>Overlays</legend></fieldset>
+    </details>
+
+    <div id="toast" class="float" role="status" hidden></div>
+  </main>
+
+  <footer id="readout">
+    <span class="ro"><small>Cursor</small> <b id="ro-pos">–</b></span>
+    <span class="ro"><small>To PY02</small> <b id="ro-dist">–</b></span>
+    <span class="ro warn" id="ro-ex"></span>
+    <button id="ro-elev" data-tool="elevation" aria-pressed="false">Check elevation</button>
+    <span class="credit" id="credit"></span>
+  </footer>
+</div>
+
+<dialog id="dialog"><h2></h2><p></p><div class="dialog-actions"></div></dialog>
+
+<dialog id="sim" aria-labelledby="sim-title">
+  <header><h2 id="sim-title">Church size simulator</h2><button id="sim-close" aria-label="Close">✕</button></header>
+  <div class="sim-body">
+    <form class="sim-in" onsubmit="return false">
+      <div class="sim-pair">
+        <label>Lot width along the street (m)<input type="number" id="sim-width" min="5" max="1000" step="any" inputmode="decimal"></label>
+        <label>Lot depth (m)<input type="number" id="sim-depth" min="5" max="1000" step="any" inputmode="decimal"></label>
+      </div>
+      <div class="chips small" id="sim-presets" role="group" aria-label="Example lots"></div>
+      <div class="sim-pair">
+        <label>People you want to fit<input type="number" id="sim-goal" min="10" max="20000" step="1" inputmode="numeric"></label>
+        <label>People per car<input type="number" id="sim-perCar" min="1" max="10" step="any" inputmode="decimal"></label>
+      </div>
+      <label>Least ground to leave free <output id="sim-free-out" for="sim-free"></output><input type="range" id="sim-free" min="0" max="60" step="5"></label>
+      <p id="sim-error" class="warn" role="alert"></p>
+    </form>
+    <div id="sim-plan"></div>
+    <p id="sim-answer" role="status"></p>
+    <table id="sim-table"><tbody id="sim-rows"></tbody></table>
+    <p class="note">Planning estimates from common rules of thumb, one floor. They are not a design. Ask the municipality about setbacks, parking minimums and building coverage.</p>
+  </div>
+</dialog>
+
+<noscript>This map needs JavaScript.</noscript>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+        integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin="anonymous"></script>
+<script src="https://unpkg.com/leaflet-draw@1.0.4/dist/leaflet.draw.js"
+        integrity="sha256-siofc4Uwjlra3YWkwthOn8Uj69cNN4aMug/iOHNiRgs=" crossorigin="anonymous"></script>
+<script src="data.js"></script>
+<script src="mitierra.js"></script>
+<script src="loteamientos.js"></script>
+<script src="open_land.js"></script>
+<script src="simulator.js"></script>
+<script src="saved.js"></script>
+<script src="web.js"></script>
+<script src="app.js"></script>
+<script src="phone_menu.js"></script>
+</body>
+</html>
